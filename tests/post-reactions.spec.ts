@@ -33,6 +33,19 @@ function paid(target: NostrEvent, sender: Uint8Array, sats: number, offset: numb
   ];
 }
 
+async function publish(events: NostrEvent[]) {
+  const socket = new WebSocket('ws://127.0.0.1:' + (process.env.TEST_RELAY_PORT || '43164'));
+  try {
+    await once(socket, 'open');
+    for (const event of events) {
+      const ack = once(socket, 'message');
+      socket.send(JSON.stringify(['EVENT', event]));
+      const [raw] = await ack;
+      expect(JSON.parse(raw.toString()).slice(0, 3)).toEqual(['OK', event.id, true]);
+    }
+  } finally { socket.close(); }
+}
+
 test.beforeAll(async () => {
   const first = paid(post, tipper, 200, 3, 'A smaller tip');
   const profile = (key: Uint8Array, name: string, fields = {}) =>
@@ -52,16 +65,7 @@ test.beforeAll(async () => {
     sign(bridge,3,'',[familiar,neighbor].map(key=>['p',getPublicKey(key)])),
     ...[outsider,neighbor,quiet,familiar,reader].map(key=>sign(key,7,'+',[['e',poll.id],['p',poll.pubkey]])),
   ];
-  const socket = new WebSocket('ws://127.0.0.1:' + (process.env.TEST_RELAY_PORT || '43164'));
-  try {
-    await once(socket, 'open');
-    for (const event of events) {
-      const ack = once(socket, 'message');
-      socket.send(JSON.stringify(['EVENT', event]));
-      const [raw] = await ack;
-      expect(JSON.parse(raw.toString()).slice(0, 3)).toEqual(['OK', event.id, true]);
-    }
-  } finally { socket.close(); }
+  await publish(events);
 });
 
 test.beforeEach(async ({ context, page }) => {
@@ -247,4 +251,94 @@ test('a busy post lists 1,000 upvoters and combines 1,000 payments from one tipp
     for (const client of relay.clients) client.terminate();
     await new Promise<void>(resolve => relay.close(() => resolve()));
   }
+});
+
+test('GBP tips keep their unit while rates and receipt totals refresh', async ({ page }, info) => {
+  const walk = sign(author, 1, 'Along the riverside path', []);
+  const receipt = (sats: number, offset: number) => sign(providerKey, 9735, '', paid(walk, tipper, sats, offset), offset);
+  await publish([walk, receipt(1200, 10)]);
+  await page.clock.install({ time: Date.now() });
+  const pending: Array<() => void> = [];
+  await page.route('https://api.coinbase.com/v2/exchange-rates?currency=BTC', async route => {
+    const index = pending.length;
+    await new Promise<void>(resolve => pending.push(resolve));
+    if (index === 2) return route.abort();
+    await route.fulfill({ json: { data: { currency: 'BTC', rates: { BTC: '1', GBP: index === 0 ? '50000' : '75000' } } } });
+  });
+
+  await page.goto('/settings/appearance');
+  await page.getByLabel('Tip currency').selectOption('GBP');
+  const search = page.getByRole('textbox', { name: 'Search Nostreddit', exact: true });
+  await search.fill(postUrl(walk.id).split('/').pop()!);
+  await search.press('Enter');
+  const tip = rootCard(page).getByRole('button', { name: 'Tip with Lightning', exact: true });
+  await tip.scrollIntoViewIfNeeded();
+  await expect.poll(() => pending.length).toBe(1);
+  const cold = await tip.innerText();
+  pending[0]();
+  await expect(tip).toHaveText('£0.60');
+  await tip.evaluate(el => {
+    const text = () => el.textContent?.trim() ?? '';
+    const changes = [text()];
+    new MutationObserver(() => {
+      if (changes.at(-1) !== text()) changes.push(text());
+      el.dataset.observed = JSON.stringify(changes);
+    }).observe(el, { subtree: true, characterData: true, childList: true });
+  });
+
+  // Exercise the same visibility observer as scrolling the card out of view.
+  await tip.evaluate(async el => {
+    el.style.display = 'none';
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    el.style.display = '';
+  });
+  await expect(tip).toHaveText('£0.60');
+  await page.clock.fastForward(15 * 60_000 + 1000);
+  await expect.poll(() => pending.length).toBe(2);
+  const refreshing = await tip.innerText();
+  await tip.click();
+  const invoice = page.getByRole('button', { name: 'Get Lightning invoice' });
+  await expect(invoice).toBeDisabled();
+  pending[1]();
+  await expect(invoice).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveText('£0.90');
+
+  await tip.click({ button: 'right' });
+  const panel = reactions(page).getByRole('tabpanel');
+  await expect(panel.getByRole('listitem')).toContainText('£0.90');
+  // Record any removal of the settled amount, however brief, during verification.
+  await panel.evaluate(el => {
+    new MutationObserver(() => {
+      if (!el.querySelector('.total strong')) el.dataset.lostTotal = 'true';
+    }).observe(el, { subtree: true, childList: true });
+  });
+  await publish([receipt(400, 20)]);
+  await expect(panel.getByRole('listitem')).toContainText('£1.20');
+  expect(await panel.getAttribute('data-lost-total')).toBeNull();
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveText('£1.20');
+  const transitions = JSON.parse(await tip.getAttribute('data-observed') ?? '[]');
+  await info.attach('amount-transitions', { body: JSON.stringify({ cold, refreshing, transitions }), contentType: 'application/json' });
+  await page.screenshot({ path: info.outputPath('gbp-tip.png') });
+  expect({ cold, refreshing, transitions }).toEqual({ cold: '…', refreshing: '£0.60', transitions: ['£0.60', '£0.90', '£1.20'] });
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.fastForward(15 * 60_000 + 1000);
+  expect(pending).toHaveLength(2);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => pending.length).toBe(3);
+  await expect(tip).toHaveText('£1.20');
+  pending[2]();
+  await expect(tip).toHaveText('1,600 sats');
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => pending.length).toBe(4);
+  pending[3]();
+  await expect(tip).toHaveText('£1.20');
 });

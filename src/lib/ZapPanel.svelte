@@ -8,8 +8,8 @@
 
   import { watchZapPayment } from './network'
   import {
-    formatTip, formatTipUnit, loadingTipRates, loadTipRates, satsForAmount, tipCurrency, tipQuote,
-    unitRate, type TipCurrency,
+    displayTipQuote, formatTip, formatTipUnit, loadingTipRates, loadTipRates, satsForAmount, tipCurrency, tipQuote,
+    unitRate, watchTipRates, type TipCurrency,
   } from './tip-currency'
 
   let { event, profile, relays, sign }: {
@@ -35,7 +35,7 @@
   let sats = $derived(satsForAmount(amount, rate))
 
   $effect(() => {
-    if (!unitRate(currency, $tipQuote) && lightningEndpoint(profile)) void loadTipRates(currency)
+    if (lightningEndpoint(profile)) return watchTipRates(currency)
   })
   let comment = $state('')
   let zap = $state<ZapInvoice>()
@@ -116,11 +116,11 @@
   </span>
   <h2>Tip this post</h2>
   {#if confirmed}
-    <div class="success" role="status"><strong>Tip confirmed</strong><p>{formatTip(zap!.sats, currency, $tipQuote, true)} to the author.</p></div>
+    <div class="success" role="status"><strong>Tip confirmed</strong><p>{formatTip(zap!.sats, currency, $displayTipQuote, true)} to the author.</p></div>
   {:else if !lightningEndpoint(profile)}
     <p>{profile ? 'This author hasn’t added a Lightning address to their profile.' : 'A Lightning address isn’t available for this author yet.'}</p>
   {:else if zap}
-    <p>Pay <strong>{formatTip(zap.sats, currency, $tipQuote, true)}</strong> to the author in your Lightning wallet.</p>
+    <p>Pay <strong>{formatTip(zap.sats, currency, $displayTipQuote, true)}</strong> to the author in your Lightning wallet.</p>
     {#if expired}
       <p role="status">This invoice has expired.</p>
       <button class="primary" onclick={prepare} disabled={busy}>{busy ? 'Requesting…' : 'Get a fresh invoice'}</button>

@@ -71,18 +71,51 @@ export function parseTipRates(body: {data?: { currency?: unknown; rates?: Record
 // Only request public rates for a visible amount. All cards and the payment form share one request.
 const cached = freshQuote(readLocal<TipQuote | null>(quoteKey, null));
 export const tipQuote = writable<TipQuote | null>(cached);
+// Keep the last displayed estimate until a visible reader finishes refreshing it.
+// Invoices always use tipQuote, which expires independently.
+export const displayTipQuote = writable<TipQuote | null | undefined>(cached ?? undefined);
 export const loadingTipRates = writable(false);
+const visibleCurrencies = new Map<Fiat, number>();
 let retryAfter = 0;
+let retry: ReturnType<typeof setTimeout>;
 let expiry: ReturnType<typeof setTimeout>;
+
+function refreshVisibleRates() {
+  clearTimeout(retry);
+  if (document.hidden || get(loadingTipRates)) return;
+  const quote = get(tipQuote);
+  const missing = [...visibleCurrencies.keys()].find(code => !unitRate(code, quote));
+  if (!missing) return;
+  const wait = retryAfter - Date.now();
+  if (wait > 0) retry = setTimeout(refreshVisibleRates, wait);
+  else void loadTipRates(missing);
+}
+
+export function watchTipRates(currency: TipCurrency) {
+  if (currency === 'BTC' || currency === 'SATS') return;
+  if (!visibleCurrencies.size) document.addEventListener('visibilitychange', refreshVisibleRates);
+  visibleCurrencies.set(currency, (visibleCurrencies.get(currency) ?? 0) + 1);
+  refreshVisibleRates();
+  return () => {
+    const count = visibleCurrencies.get(currency)! - 1;
+    if (count) visibleCurrencies.set(currency, count);
+    else visibleCurrencies.delete(currency);
+    if (!visibleCurrencies.size) document.removeEventListener('visibilitychange', refreshVisibleRates);
+    refreshVisibleRates();
+  };
+}
+
 function expireAt(quote: TipQuote) {
   clearTimeout(expiry);
-  expiry = setTimeout(() => tipQuote.set(null), Math.max(0, quote.at + freshMs - Date.now()));
+  expiry = setTimeout(() => {
+    tipQuote.set(null);
+    refreshVisibleRates();
+  }, Math.max(0, quote.at + freshMs - Date.now()));
 }
 if (cached && typeof window !== 'undefined') expireAt(cached);
+
 export async function loadTipRates(currency: TipCurrency) {
-  if (currency === 'BTC' || currency === 'SATS' || get(loadingTipRates) || Date.now() < retryAfter) return;
-  const current = get(tipQuote);
-  if (current && Date.now() < current.at + freshMs && current.rates[currency]) return;
+  if (unitRate(currency, get(tipQuote)) || get(loadingTipRates) || Date.now() < retryAfter) return;
   loadingTipRates.set(true);
   retryAfter = Date.now() + 60_000;
   try {
@@ -91,16 +124,21 @@ export async function loadTipRates(currency: TipCurrency) {
       signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) return;
+    const body = await response.json();
     const now = Date.now(), at = Date.parse(response.headers.get('date') ?? '');
-    if (Number.isFinite(at) && (at > now + 60_000 || at < now - freshMs)) return;
-    const quote = parseTipRates(await response.json(), Math.min(now, Number.isFinite(at) ? at : now));
+    if (Number.isFinite(at) && (at > now + 60_000 || at <= now - freshMs)) return;
+    const quote = parseTipRates(body, Math.min(now, Number.isFinite(at) ? at : now));
     if (quote) {
       writeLocal(quoteKey, quote);
       tipQuote.set(quote);
       expireAt(quote);
     }
   } catch { /* Exact sat amounts remain usable offline. */ }
-  finally { loadingTipRates.set(false); }
+  finally {
+    displayTipQuote.set(freshQuote(get(tipQuote)));
+    loadingTipRates.set(false);
+    refreshVisibleRates();
+  }
 }
 
 export function unitRate(currency: TipCurrency, quote: TipQuote | null, now = Date.now()): number | undefined {
@@ -120,10 +158,12 @@ export function formatTipUnit(value: number, currency: TipCurrency) {
   const minor = 10 ** -(format.resolvedOptions().maximumFractionDigits ?? 2);
   return value > 0 && value < minor ? '<' + format.format(minor) : format.format(value);
 }
-export function formatTip(sats: number, currency: TipCurrency, quote: TipQuote | null, exact = false) {
+export function formatTip(sats: number, currency: TipCurrency, displayQuote: TipQuote | null | undefined, exact = false) {
   const satText = formatTipUnit(sats, 'SATS');
-  const rate = unitRate(currency, quote);
-  if (currency === 'SATS' || !rate) return satText;
+  if (currency === 'SATS') return satText;
+  if (currency !== 'BTC' && displayQuote === undefined) return exact ? satText : '…';
+  const rate = currency === 'BTC' ? 1 : displayQuote?.rates[currency];
+  if (!rate) return satText;
   const amount = formatTipUnit(sats / satsPerBtc * rate, currency);
   return exact ? amount + ' (' + satText + ')' : amount;
 }

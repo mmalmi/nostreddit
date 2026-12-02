@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { formatTip, formatTipUnit, loadTipRates, tipCurrency, tipQuote, unitRate } from '../lib/tip-currency';
+  import { displayTipQuote, formatTip, formatTipUnit, tipCurrency, watchTipRates } from '../lib/tip-currency';
 
   let { sats, active = true }: { sats: number; active?: boolean } = $props();
   let element: HTMLSpanElement;
@@ -11,8 +11,8 @@
     return () => observer.disconnect();
   });
   $effect(() => {
-    if (active && visible && !unitRate($tipCurrency, $tipQuote)) void loadTipRates($tipCurrency);
+    if (active && visible) return watchTipRates($tipCurrency);
   });
 </script>
 
-<span bind:this={element} title={formatTipUnit(sats, 'SATS')}>{formatTip(sats, $tipCurrency, $tipQuote)}</span>
+<span bind:this={element} title={formatTipUnit(sats, 'SATS')}>{formatTip(sats, $tipCurrency, $displayTipQuote)}</span>

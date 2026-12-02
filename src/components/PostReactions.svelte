@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { likes, observePostReactions, observeReferences, profiles, receipts, viewerLists, type Post } from '../lib/network';
   import { graphInfo } from '../lib/graph';
   import { sortVoters } from '../lib/graph-model';
-  import { lightningEndpoint, postTipSummary } from '../lib/zaps';
+  import { observeTipSummary } from '../lib/post-tip-summary.svelte';
   import { displayName } from '../lib/ui';
   import { profileUrl } from '../lib/profile-url';
   import ProxyAvatar from './ProxyAvatar.svelte';
@@ -11,29 +10,18 @@
   import TipAmount from './TipAmount.svelte';
 
   type Tab = 'upvotes' | 'tips';
-  type Summary = Awaited<ReturnType<typeof postTipSummary>>;
   let { post, initialTab }: {post:Post; initialTab:Tab} = $props();
   const id = $props.id();
   let tab = $state<Tab>('upvotes');
   let limit = $state(24);
-  let checked = $state<{key:string; value:Summary}>();
   let tablist: HTMLDivElement;
   $effect(() => { tab = initialTab; });
   $effect(() => observePostReactions(post.id,tab));
   let author = $derived($profiles[post.pubkey]);
   let records = $derived($receipts[post.id]);
   let voters = $derived($likes[post.id] ?? []);
-  let checkKey = $derived(JSON.stringify([post.id, lightningEndpoint(author), ...(records ?? []).map(event => event.id)]));
-  let summary = $derived(checked?.key === checkKey ? checked.value : undefined);
-  $effect(() => {
-    if (tab !== 'tips') return;
-    let current = true;
-    const key = checkKey;
-    untrack(() => postTipSummary(post.event, author, records ?? [])).then(value => {
-      if (current) checked = {key,value};
-    });
-    return () => { current = false; };
-  });
+  const readSummary = observeTipSummary(() => post.event, () => author, () => records ?? [], () => tab === 'tips');
+  let summary = $derived(readSummary());
   let rows = $derived(tab === 'tips'
     ? (summary?.groups ?? []).map(tip => ({pubkey:tip.sender, tip}))
     : sortVoters(voters, $viewerLists.viewer, $viewerLists.follows, $graphInfo).map(pubkey => ({pubkey, tip:null})));
