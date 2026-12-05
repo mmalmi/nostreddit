@@ -7,8 +7,8 @@ const releases = lock.split('\nsnapshots:')[0].split('\n').filter(line => line.i
 if (!releases.length || releases.some(line => !/integrity: sha512-[a-zA-Z0-9+/]{86}==/.test(line))) {
   throw new Error('Every release tarball must have a SHA-512 integrity pin');
 }
-const treeCore = readFileSync('vendor/hashtree-core-0.4.3.tgz');
-if (createHash('sha512').update(treeCore).digest('base64') !== 'odtfys/CGuAT0uukaIUDmpNBl9Ugvw3Ym+2O8h8m6KtQlXZsJDwJieFHYLl7B+Pb6LL5D+k3jTBrSZH2ZYJNRQ==') {
+const treeCore = readFileSync('vendor/hashtree-core-0.4.6.tgz');
+if (createHash('sha512').update(treeCore).digest('base64') !== 'TEj6L70hZrOkymftVo08UQSd0HQHz+R7BFYel1XrL/RJTnq2hAmbRYMVSHhCzyh2HPK489hO4GlYwP7Jubqlvg==') {
   throw new Error('Unexpected Hashtree Core archive');
 }
 // Byte-for-byte copy of the immutable Iris Kit runtime-v0.2.20 Svelte UI release asset.

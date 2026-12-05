@@ -13,8 +13,8 @@ importers:
   .:
     dependencies:
       '@hashtree/core':
-        specifier: file:vendor/hashtree-core-0.4.3.tgz
-        version: file:vendor/hashtree-core-0.4.3.tgz
+        specifier: file:vendor/hashtree-core-0.4.6.tgz
+        version: file:vendor/hashtree-core-0.4.6.tgz
       '@huggingface/tokenizers':
         specifier: 0.2.0
         version: 0.2.0
@@ -985,9 +985,9 @@ packages:
     resolution: {integrity: sha512-lXQHNwTZEyXGYWqzRlNyKpb2UgNWJOon6HljbY1F1Ey49Q9IoE/kdF84gaTkrCpMPS8M/A6y5FTaFPOLl60+bw==, tarball: https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.6/fips-tcp-0.2.6.tgz}
     version: 0.2.6
 
-  '@hashtree/core@file:vendor/hashtree-core-0.4.3.tgz':
-    resolution: {integrity: sha512-odtfys/CGuAT0uukaIUDmpNBl9Ugvw3Ym+2O8h8m6KtQlXZsJDwJieFHYLl7B+Pb6LL5D+k3jTBrSZH2ZYJNRQ==, tarball: file:vendor/hashtree-core-0.4.3.tgz}
-    version: 0.4.3
+  '@hashtree/core@file:vendor/hashtree-core-0.4.6.tgz':
+    resolution: {integrity: sha512-TEj6L70hZrOkymftVo08UQSd0HQHz+R7BFYel1XrL/RJTnq2hAmbRYMVSHhCzyh2HPK489hO4GlYwP7Jubqlvg==, tarball: file:vendor/hashtree-core-0.4.6.tgz}
+    version: 0.4.6
 
   '@huggingface/tokenizers@0.2.0':
     resolution: {integrity: sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==}
@@ -3672,7 +3672,7 @@ snapshots:
 
   '@fips/tcp@https://github.com/mmalmi/fips-tcp/releases/download/fips-tcp-ts-v0.2.6/fips-tcp-0.2.6.tgz': {}
 
-  '@hashtree/core@file:vendor/hashtree-core-0.4.3.tgz':
+  '@hashtree/core@file:vendor/hashtree-core-0.4.6.tgz':
     dependencies:
       '@msgpack/msgpack': 3.1.3
       '@noble/hashes': 2.0.1
