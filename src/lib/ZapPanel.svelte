@@ -12,11 +12,12 @@
     unitRate, watchTipRates, type TipCurrency,
   } from './tip-currency'
 
-  let { event, profile, relays, sign }: {
+  let { event, profile, relays, sign, onconfirmed }: {
     event: NostrEvent
     profile: ZapProfile
     relays: readonly string[]
     sign?: ZapSigner
+    onconfirmed?: () => void
   } = $props()
 
   let useSats = $state(false)
@@ -49,6 +50,15 @@
   let expired = $derived(!!zap && zap.expiresAt <= now)
   let paidByReceipt = $state(false)
   let confirmed = $derived(!!zap && (paidByWallet || paidByReceipt))
+  let notifiedConfirm = false
+  $effect(() => {
+    if (confirmed && !notifiedConfirm) {
+      notifiedConfirm = true
+      onconfirmed?.()
+    } else if (!confirmed) {
+      notifiedConfirm = false
+    }
+  })
   $effect(() => {
     paidByReceipt = false
     if (zap) return watchZapPayment(event.id, zap, received => { paidByReceipt = received })

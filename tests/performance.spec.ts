@@ -10,7 +10,7 @@ test('startup defers optional views and revisiting settings keeps its controls m
     page.on('request', request => requests.push(new URL(request.url()).pathname));
     await page.goto('/');
     await expect(page.getByRole('main').getByRole('button', { name: 'Create a post', exact: true })).toBeVisible();
-    const optional = () => requests.filter(path => /\/(SettingsPage|ThreadComments|ProfileHeader|AccountPanel|Composer|ZapPanel|ImageViewer|TreeEmbed|zaps|remoteSigner|secp256k1|translation|pure)-.*\.js$/.test(path));
+    const optional = () => requests.filter(path => /\/(SettingsPage|ThreadComments|ProfileHeader|AccountPanel|Composer|ZapPanel|ImageViewer|TreeEmbed|zaps|remoteSigner|secp256k1|translation|pure|hot-linear)-.*\.js$/.test(path));
     expect(optional()).toEqual([]);
     expect(await page.locator('link[rel="preload"][as="fetch"][href^="/socialGraph.bin"]').getAttribute('fetchpriority')).toBe('low');
     await expect(page.locator('[data-route-active="true"] article').first()).toBeVisible();

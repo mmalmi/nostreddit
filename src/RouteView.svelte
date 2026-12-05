@@ -37,6 +37,9 @@
   import { hotPreferences } from './lib/hot-preferences';
   import { rankHot, hotQuery, hotCandidates } from './lib/hot';
   import { createHotSession } from './lib/hot-session';
+  import {
+    getHotPersonalScores, hotLinearReset, hotLinearVersion, recordHotEngagement, startThreadRead, syncHotLinear,
+  } from './lib/hot-linear-store';
   import { createFeedPresentation } from './lib/feed-presentation';
   import FeedComposer from './components/FeedComposer.svelte';
   import { feedPreferences, saveFeed } from './lib/feed-preferences';
@@ -474,6 +477,7 @@
     document.addEventListener('click', intercept);
     document.addEventListener('keydown', keypress);
     return () => {
+      stopThreadRead?.();
       addressController?.abort();
       addressMetaCleanup?.();
       hotAssistance.reset(); hotObserver.reset();
@@ -515,6 +519,16 @@
   $: thread = route.page === 'thread'
     ? $posts.find(p => p.id === route.value) ?? $comments.find(p => p.id === route.value) ?? visibleSaved.find(p => p.id === route.value)
     : undefined;
+  let stopThreadRead: (() => void) | undefined;
+  let trackedThreadKey = '';
+  $: nextThreadKey = mounted && active && route.page === 'thread' && thread && $hotPreferences.personal
+    ? `${$account?.pubkey || 'guest'}:${thread.id}` : '';
+  $: if (nextThreadKey !== trackedThreadKey) {
+    stopThreadRead?.();
+    stopThreadRead = undefined;
+    trackedThreadKey = nextThreadKey;
+    if (nextThreadKey && thread) stopThreadRead = startThreadRead($account?.pubkey, thread);
+  }
   $: if (mounted && pageVisible && !modal && route.page === 'thread' && thread) {
     readPostNotifications(thread.id, $notifications);
   }
@@ -560,15 +574,31 @@
       && canFillHistory && allowedCandidates.length < limit) historyFeed?.more('automatic');
   $: hotActive = activeOrder === 'Hot' && isFeedPage;
   $: hotScope = hotActive ? `${route.page}:${route.value}:${feedScope}:${$account?.pubkey || 'guest'}:${hotRefresh}` : '';
-  $: if(mounted && active)setGraphRanking(hotActive && $hotPreferences.connectionStrength);
-  $: if (active && hotActive) hotOptions = {now:Date.now()/1000,signals:$hotSignals,follows:new Set($follows),saved:visibleSaved,
+  $: hotFollowSet = new Set($follows);
+  $: if (mounted && active) setGraphRanking(hotActive && $hotPreferences.connectionStrength);
+  $: if (mounted && active && hotActive) syncHotLinear({
+    viewerPubkey: $account?.pubkey,
+    enabled: $hotPreferences.personal,
+    visible: pageVisible,
+    posts: allowedCandidates,
+    signals: $hotSignals,
+    follows: hotFollowSet,
+  });
+  $: hotPersonalScores = active && hotActive && $hotPreferences.personal
+    ? getHotPersonalScores($account?.pubkey, true, allowedCandidates, $hotSignals, hotFollowSet, $hotLinearVersion)
+    : undefined;
+  $: if (active && hotActive) hotOptions = {now:Date.now()/1000,signals:$hotSignals,follows:hotFollowSet,saved:visibleSaved,
     topic:route.page === 'topic' ? route.value : '', seen:new Set(seenHot),
+    personal:hotPersonalScores?.size ? hotPersonalScores : undefined,
     distance:(key:string)=>$graphInfo[key]?.distance, knownBy:(key:string)=>$graphInfo[key]?.followedByFriends ?? 0,
     influence:$hotPreferences.connectionStrength ? (key:string)=>$graphInfo[key]?.influence : undefined};
   $: if (active && isFeedPage) baseHot = hotActive ? rankHot(allowedCandidates,hotOptions) : [];
-  $: discoveryActors = active && hotActive && route.page === 'home'
+  $: discoveryBase = active && hotActive && route.page === 'home'
     ? ($follows.length ? $follows : Object.keys($graphInfo).filter(key=>$graphInfo[key].distance===1))
     : [];
+  $: discoveryActors = discoveryBase.length && $account?.pubkey && $hotPreferences.personal
+    ? [$account.pubkey, ...discoveryBase]
+    : discoveryBase;
   $: if(mounted) hotObserver.update(active && hotActive ? allowedCandidates.map(p=>p.id) : [],pageVisible ? hotScope : '',discoveryActors);
   $: hotInterest = active && hotActive ? hotQuery(route.page === 'topic' ? route.value : '', $hotPreferences.interests,visibleSaved) : '';
   $: aiHotActive = hotActive && ['home','topic'].includes(route.page) && pageVisible && $hotPreferences.ai;
@@ -589,7 +619,7 @@
         });
   $: if (active && isFeedPage) rankedById = new Map(ranked.map(p=>[p.id,p]));
   $: stableFeed = isFeedPage && route.page !== 'search';
-  $: if (mounted) feedPresentation.update(`${activeOrder}:${feedScope}:${$account?.pubkey || 'guest'}`,
+  $: if (mounted) feedPresentation.update(`${activeOrder}:${feedScope}:${$account?.pubkey || 'guest'}:${$hotPreferences.personal ? 'p' : 'n'}:${$hotLinearReset}`,
     ranked.map(p=>p.id), stableFeed && pageVisible,
     hotActive && navigator.onLine !== false ? $hotSignals.some(signal=>rankedById.has(signal.target)) : undefined);
   $: searchPinKey = route.page === 'search'
@@ -607,6 +637,17 @@
   }
   function refreshHot() {
     hotOptions={...hotOptions,now:Date.now()/1000};hotRefresh++;
+    if ($hotPreferences.personal) {
+      syncHotLinear({
+        viewerPubkey: $account?.pubkey,
+        enabled: true,
+        visible: pageVisible,
+        posts: allowedCandidates,
+        signals: $hotSignals,
+        follows: hotFollowSet,
+        force: true,
+      });
+    }
     // Let the explicit refresh's ranking settle before one atomic replacement.
     tick().then(() => feedPresentation.reveal());
     refreshFeed();
@@ -666,6 +707,7 @@
       const exists = savedIds.has(p.id);
       saved = exists ? saved.filter(x => x.id !== p.id) : [p, ...saved].slice(0, 250);
       writeLocal('saved', saved);
+      if (!exists && $hotPreferences.personal) recordHotEngagement($account?.pubkey, p, 'save');
       notify(exists ? 'Bookmark removed' : 'Post saved');
       return;
     }
@@ -686,7 +728,10 @@
     await withBusy(kind + p.id, async () => {
       if (kind === 'like') {
         if (($likes[p.id] || []).includes($account!.pubkey)) await unlike(p);
-        else await like(p);
+        else {
+          await like(p);
+          if ($hotPreferences.personal) recordHotEngagement($account?.pubkey, p, 'like');
+        }
       }
     }, 'Could not publish your action.');
   }
@@ -1165,7 +1210,8 @@
     {:else if modal === 'zap' && zapPost}
       <div class="dialog-content zap-content">
         {#await import('./lib/ZapPanel.svelte')}{@render loading()}
-        {:then {default: ZapPanel}}<ZapPanel event={zapPost.event} profile={$profiles[zapPost.pubkey]} relays={relayUrls} sign={$account ? signEvent : undefined} />
+        {:then {default: ZapPanel}}<ZapPanel event={zapPost.event} profile={$profiles[zapPost.pubkey]} relays={relayUrls} sign={$account ? signEvent : undefined}
+          onconfirmed={() => { if (zapPost && $hotPreferences.personal) recordHotEngagement($account?.pubkey, zapPost, 'zap'); }} />
         {:catch}{@render componentError()}{/await}
       </div>
     {/if}

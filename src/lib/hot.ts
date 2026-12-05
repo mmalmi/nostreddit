@@ -9,6 +9,7 @@ export interface HotOptions {
   distance?:(key:string)=>number|null|undefined; signals?:readonly HotSignal[];
   knownBy?:(key:string)=>number;
   influence?:(key:string)=>number|undefined;
+  personal?:ReadonlyMap<string,number>;
   ai?:ReadonlyMap<string,number>; topic?:string; seen?:ReadonlySet<string>;
 }
 const HOUR=3600;
@@ -69,10 +70,12 @@ export function hotScores(posts:readonly Post[], options:HotOptions={}) {
     // Weak incidental similarities are common on real timelines. They should
     // not amplify an unrelated shop announcement or a topical greeting.
     const ai=typeof rawAI==='number'&&Number.isFinite(rawAI)?Math.min(1,Math.max(0,(rawAI-.18)/.82)):0;
+    const rawPersonal=options.personal?.get(post.id);
+    const personal=typeof rawPersonal==='number'&&Number.isFinite(rawPersonal)?Math.min(1,Math.max(0,rawPersonal)):0;
     // Freshness never freezes at a loading-time timestamp. Old high totals must
     // give way to conversations people are engaging with today.
     const meaning=options.ai?.size ? .35+4*ai : 1;
-    const score=(1+3*Math.log1p(engagement)+social+interested+8*ai)*meaning*Math.pow(.5,Math.min(age,24*90)/36)
+    const score=(1+3*Math.log1p(engagement)+social+interested+8*ai)*meaning*(1+2.2*personal)*Math.pow(.5,Math.min(age,24*90)/36)
       *(options.seen?.has(post.id)?.65:1);
     return {post,score,engagement,age};
   });

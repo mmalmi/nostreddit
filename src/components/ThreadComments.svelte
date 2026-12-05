@@ -2,6 +2,8 @@
   import { isEventId, postUrl } from '../lib/post-url';
   import { onMount, tick } from 'svelte';
   import { account, comments, likes, mutes, observe, profiles, publishComment, type Post, type Profile } from '../lib/network';
+  import { hotPreferences } from '../lib/hot-preferences';
+  import { recordHotEngagement } from '../lib/hot-linear-store';
   import { graphInfo, observeAuthors } from '../lib/graph';
   import { commentRows, discussionPosts, visibleCommentRows, type CommentOrder } from '../lib/thread';
   import { readLocal, displayName, writeLocal } from '../lib/ui';
@@ -76,6 +78,7 @@
     try {
       const published = await publishComment(parent, text);
       if ($account?.pubkey !== owner) return;
+      if ($hotPreferences.personal) recordHotEngagement(owner, thread, 'reply');
       lastPublished = published.id;
       drafts = {...drafts, [parent.id]: ''};
       if (active === parent.id) active = '';
