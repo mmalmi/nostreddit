@@ -82,6 +82,8 @@ let accountEpoch = 0;
 const noop = () => {};
 let pureMod: Promise<typeof import('nostr-tools/pure')> | undefined;
 const loadPure = () => (pureMod ??= import('nostr-tools/pure'));
+let verifyMod: Promise<typeof import('nostr-pubsub/verify')> | undefined;
+const loadVerify = () => (verifyMod ??= import('nostr-pubsub/verify'));
 let zapsMod: typeof import('./zaps') | undefined;
 let zapsPromise: Promise<typeof import('./zaps')> | undefined;
 const loadZaps = () => (zapsPromise ??= import('./zaps').then(mod => (zapsMod = mod)));
@@ -1121,7 +1123,7 @@ export function signOut() {
 export async function signEvent(template:EventTemplate):Promise<NostrEvent> {
   const session = get(account);
   if (!session) throw new Error('Sign in to continue.');
-  const { finalizeEvent, verifyEvent } = await loadPure();
+  const [{ finalizeEvent }, { verifyEvent }] = await Promise.all([loadPure(), loadVerify()]);
   let signed: NostrEvent;
   if (session.method === 'bunker') {
     if (!bunkerSession) throw new Error('Sign in with your bunker again.');
@@ -1171,7 +1173,8 @@ function changeLocally(change:Change) {
   return localSync.enqueue({change},owner);
 }
 export async function profileForEditor(owner:string):Promise<NostrEvent|null> {
-  const { verifyEvent } = await loadPure();
+  const { verifyEvent, warmupVerifier } = await loadVerify();
+  await warmupVerifier();
   const local = () => metadata.get(owner);
   const stored = (await readOwnEvents(owner)).filter(event => event.kind === 0 && event.pubkey === owner && verifyEvent(event));
   const observed = local();
@@ -1191,7 +1194,8 @@ export function saveProfile(fields:Record<string,unknown>) {
 }
 export async function saveRawProfile(fields:Record<string,string|undefined>, base?:NostrEvent|null) {
   if (!Object.keys(fields).length) return;
-  const { verifyEvent } = await loadPure();
+  const { verifyEvent, warmupVerifier } = await loadVerify();
+  await warmupVerifier();
   if (base && (base.pubkey !== get(account)?.pubkey || base.kind !== 0 || !verifyEvent(base))) throw new Error('The signed-in profile changed.');
   const original = base ? readRawProfileFields(base.content) : {};
   const previous = base === undefined ? undefined : Object.fromEntries(Object.keys(fields).map(key => [key, Object.hasOwn(original,key) ? original[key] : undefined]));

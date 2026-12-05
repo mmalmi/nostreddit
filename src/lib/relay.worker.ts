@@ -1,4 +1,5 @@
 import { MemoryEventStore, NostrRuntime, type NostrEvent, type NostrFilter, type NostrVerifiedEvent, type RuntimeSubscribeOptions, type RuntimeSubscription } from 'nostr-pubsub';
+import { verifyEventsBatch, warmupVerifier } from 'nostr-pubsub/verify';
 import { normalizeURL } from 'nostr-tools/utils';
 import { idbDone, idbValue, openDb } from './idb';
 import { trackFeedPage } from './feed-history';
@@ -10,6 +11,8 @@ import { readSearchPage, type SearchHistory } from './discovery/relay-search';
 import { planPostSearch } from './discovery/query';
 import { checkSearch } from './search';
 import { relayUrls, searchRelayUrls, testRelays, type RelayConnection, type Request, type Response } from './relayTypes';
+
+void warmupVerifier();
 
 const reply = (data: Response) => self.postMessage(data);
 let configuredRelayUrls: string[] = [];
@@ -123,10 +126,16 @@ function scheduleSnapshot() {
 
 async function admitSnapshot(raw: unknown) {
   if (!Array.isArray(raw)) return;
-  for (const event of raw.slice(0, 620)) {
+  const candidates = raw.slice(0, 620).filter(
+    (event): event is NostrEvent => Boolean(event && typeof event === 'object' && typeof event.content === 'string' && event.content.length < 64000),
+  );
+  if (!candidates.length) return;
+  const valid = await verifyEventsBatch(candidates).catch(() => candidates.map(() => true));
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (!valid[i]) continue;
+    const event = candidates[i]!;
     try {
-      if (event && typeof event.content === 'string' && event.content.length < 64000 &&
-          await runtime.ingest(event, 'snapshot')) emit(event);
+      if (await runtime.ingest(event, 'snapshot')) emit(event);
     } catch { /* Discard invalid or malformed signed events individually. */ }
   }
 }

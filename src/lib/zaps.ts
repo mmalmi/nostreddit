@@ -1,7 +1,8 @@
 import { bech32, hex, utils } from '@scure/base'
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { finalizeEvent, generateSecretKey, verifyEvent, type EventTemplate, type NostrEvent } from 'nostr-tools/pure'
+import { verifyEvent } from 'nostr-pubsub/verify'
+import { finalizeEvent, generateSecretKey, type EventTemplate, type NostrEvent } from 'nostr-tools/pure'
 import { makeZapRequest } from 'nostr-tools/nip57'
 
 export type ZapProfile = { lud16?: string; lud06?: string } | undefined | null

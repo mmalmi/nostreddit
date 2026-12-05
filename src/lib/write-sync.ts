@@ -17,8 +17,9 @@ export const outboxReady = writable(false);
 export const syncing = writable(false);
 const valid = async (events:NostrEvent[]) => {
   if (!events.length) return [];
-  const { verifyEvent } = await import('nostr-tools/pure');
-  return events.filter(e => verifyEvent(e) && Number.isSafeInteger(e.created_at));
+  const { verifyEventsBatch } = await import('nostr-pubsub/verify');
+  const ok = await verifyEventsBatch(events);
+  return events.filter((e, i) => ok[i] && Number.isSafeInteger(e.created_at));
 };
 const byNewest = (a:NostrEvent,b:NostrEvent) => b.created_at-a.created_at || a.id.localeCompare(b.id);
 const reason = (error:unknown) => error instanceof Error ? error.message : 'Delivery failed.';

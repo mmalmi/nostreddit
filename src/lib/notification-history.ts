@@ -28,7 +28,8 @@ export async function loadInbox(owner: string): Promise<InboxRecord[]> {
   const db = await database();
   const rows = await result(db.transaction('inboxes').objectStore('inboxes').get(owner));
   if (!Array.isArray(rows) || !rows.length) return [];
-  const { verifyEvent } = await import('nostr-tools/pure');
+  const { verifyEvent, warmupVerifier } = await import('nostr-pubsub/verify');
+  await warmupVerifier();
   const checked = new Map<string, NostrEvent>();
   function signed(value?: NostrEvent) {
     if (!value) return;

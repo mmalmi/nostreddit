@@ -1,4 +1,5 @@
-import { getEventHash, verifyEvent } from 'nostr-tools/pure';
+import { verifyEvent } from 'nostr-pubsub/verify';
+import { getEventHash } from 'nostr-tools/pure';
 import type { NostrEvent, NostrFilter, NostrRuntime, RuntimeSubscription } from 'nostr-pubsub';
 import { idbDone, idbValue, openDb } from './idb';
 import type { ContactQuery } from './relayTypes';
