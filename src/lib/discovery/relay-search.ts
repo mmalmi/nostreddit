@@ -70,8 +70,9 @@ export function readSearchPage(
           // so a sparse relay's old result does not skip a busier relay's history.
           const page = [...raw.values()].sort((a, b) => b - a).slice(0, filter.limit ?? raw.size);
           const oldest = page.at(-1);
+          const beforeSince = oldest !== undefined && filter.since !== undefined && oldest - 1 < filter.since;
           next[index] = oldest === undefined ? (status.sources.some(source => source.complete) ? null : until)
-            : oldest > 0 ? oldest - 1 : null;
+            : !beforeSince && oldest > 0 ? oldest - 1 : null;
           finish();
         },
       });

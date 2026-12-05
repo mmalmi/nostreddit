@@ -57,3 +57,71 @@ export function checkSearch(input: string) {
   if (value.length < 2 || value.length > 128) throw new Error('Search for 2–128 characters.');
   return value;
 }
+
+export interface ProfileSearchAddress {
+  name: string;
+  domain: string;
+  label: string;
+}
+
+const DNS_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const ADDRESS_PATTERN = new RegExp(`^([a-z0-9_.-]{1,64})@((?:${DNS_LABEL}\\.)+${DNS_LABEL})$`);
+const IRIS_LINK_PATTERN = /^(?:https:\/\/)?iris\.to\/([a-z0-9_.]{1,15})\/?$/;
+const ADDRESS_TIMEOUT_MS = 5000;
+const ADDRESS_CACHE_TTL_MS = 10 * 60 * 1000;
+const ADDRESS_CACHE_MAX = 64;
+const addressCache = new Map<string, { pubkey: string | null; at: number }>();
+
+export function parseProfileAddress(input: string): ProfileSearchAddress | null {
+  const normalized = input.trim().toLowerCase();
+  const irisLink = IRIS_LINK_PATTERN.exec(normalized);
+  if (irisLink) {
+    return { name: irisLink[1], domain: 'iris.to', label: `${irisLink[1]}@iris.to` };
+  }
+  const address = ADDRESS_PATTERN.exec(normalized);
+  if (!address || address[2].length > 253 || /^\d+(?:\.\d+)+$/.test(address[2])) {
+    return null;
+  }
+  return { name: address[1], domain: address[2], label: `${address[1]}@${address[2]}` };
+}
+
+export function clearProfileAddressCache() {
+  addressCache.clear();
+}
+
+export async function resolveProfileAddress(
+  address: ProfileSearchAddress,
+  signal?: AbortSignal,
+  fetchFn: typeof fetch = fetch,
+): Promise<string | null> {
+  const key = `${address.name}@${address.domain}`;
+  const cached = addressCache.get(key);
+  if (cached && Date.now() - cached.at < ADDRESS_CACHE_TTL_MS) {
+    return cached.pubkey;
+  }
+  const url = new URL('/.well-known/nostr.json', `https://${address.domain}`);
+  url.searchParams.set('name', address.name);
+  const timeoutSignal = AbortSignal.timeout(ADDRESS_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  const response = await fetchFn(url, {
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: combinedSignal,
+  });
+  let pubkey: string | null = null;
+  if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+    pubkey = null;
+  } else if (!response.ok) {
+    throw new Error(`NIP-05 lookup failed with ${response.status}`);
+  } else {
+    const json = await response.json() as { names?: Record<string, unknown> } | null;
+    const value = json?.names && Object.hasOwn(json.names, address.name) ? json.names[address.name] : null;
+    pubkey = typeof value === 'string' && isEventId(value) ? value.toLowerCase() : null;
+  }
+  if (addressCache.size >= ADDRESS_CACHE_MAX) {
+    addressCache.delete(addressCache.keys().next().value!);
+  }
+  addressCache.set(key, { pubkey, at: Date.now() });
+  return pubkey;
+}

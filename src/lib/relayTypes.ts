@@ -17,7 +17,7 @@ export type Request =
   | { type: 'close'; id: number }
   | { type: 'publish'; id: number; event: NostrEvent }
   | (ContactQuery & {id:number})
-  | { type: 'search'; id: number; query: string; expansion: Expansion; cursors?: SearchCursors; topic?: string }
+  | { type: 'search'; id: number; query: string; expansion: Expansion; cursors?: SearchCursors; topic?: string; since?: number }
   | { type: 'latest'; id: number; kind: number; pubkey: string };
 export type Response =
   | { type: 'events'; events: NostrEvent[] }

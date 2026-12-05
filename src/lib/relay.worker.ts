@@ -201,7 +201,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
     }
     if (req.type === 'search') {
       const query = checkSearch(req.query);
-      const filters = relayFilters(planPostSearch(query), req.expansion, req.topic);
+      const filters = relayFilters(planPostSearch(query), req.expansion, req.topic, req.since);
       if (!filters.length) { reply({type:'result', id:req.id, events:[], cursors:[]}); return; }
       // Only the newest search reads relays; its results stream to the page.
       searchController.abort();

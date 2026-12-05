@@ -522,7 +522,7 @@ export function clearRelaySearch() { relaySearchVersion++; relaySearchIds.clear(
 // Matches reach `found` as each relay delivers them. The returned promise ends
 // the page: it carries where older results continue, never the results themselves.
 export async function searchRelays(query: string, expansion = noExpansion, cursors?: SearchCursors,
-    found: (ids:Set<string>)=>void = noop, topic?: string) {
+    found: (ids:Set<string>)=>void = noop, topic?: string, since?: number) {
   const version = ++relaySearchVersion;
   const replaced = {ids:new Set<string>(),cursors:[] as SearchCursors};
   const show = (events:NostrEvent[]) => {
@@ -534,7 +534,7 @@ export async function searchRelays(query: string, expansion = noExpansion, curso
   };
   let next: SearchCursors;
   try {
-    const result = await requestResult({type:'search',query,expansion,cursors,topic},show);
+    const result = await requestResult({type:'search',query,expansion,cursors,topic,since},show);
     show(result.events);
     next = result.cursors ?? [];
   } catch (error) {

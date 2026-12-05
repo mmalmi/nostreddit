@@ -6,14 +6,21 @@
     posts, canSeeAuthor, pendingWrites, hiddenPostIds, comments, replyCounts, profiles, account,
     relayCounts, notifications, unreadNotificationCount, readPostNotifications, likes, hotSignals,
     createHotObserver, follows, mutes, mute, unlike, loadDiscussionHistory, loadHome, loadFeed,
-    loadNetwork, refreshFeed, loadThread, searchRelays, loadProfile, observe, like, follow,
-    signEvent, relayUrls, type Post,
+    loadNetwork, refreshFeed, loadThread, searchRelays, loadProfile, observe, observeReferences,
+    like, follow, signEvent, relayUrls, type Post,
   } from './lib/network';
   import { createSearchSession } from './lib/discovery/session';
   import { planPostSearch } from './lib/discovery/query';
-  import { allowModel, keywordScore, noExpansion, relevance, semanticFloor, type Expansion } from './lib/discovery/discussions';
+  import {
+    allowModel, keywordScore, noExpansion, rankSearchResults, relevance, semanticFloor,
+    type Expansion,
+  } from './lib/discovery/discussions';
+  import { hasBetterTopResults, stabilizeSearchOrder } from './lib/discovery/stabilize';
   import type { SearchCursors } from './lib/discovery/relay-search';
-  import { checkSearch, containsSearchSecret, searchTarget, searchTopics, secretSearchMessage, singleHashtag } from './lib/search';
+  import {
+    checkSearch, containsSearchSecret, parseProfileAddress, resolveProfileAddress,
+    searchTarget, searchTopics, secretSearchMessage, singleHashtag,
+  } from './lib/search';
   import { observeAuthors, observeEventAuthors, graphInfo, graphStatus, setGraphRanking } from './lib/graph';
   import { topics, validTopic, displayName, readLocal, writeLocal } from './lib/ui';
   import TopicIntro from './components/TopicIntro.svelte';
@@ -152,17 +159,69 @@
   let seenHot = readLocal<string[]>('seenHot', []);
   let baseHot: Post[] = [], ranked: Post[] = [];
   let hotRefresh = 0;
+  type SearchTimeRange = 'any' | '24h' | '7d' | '30d';
+  const searchTimeRanges: ReadonlyArray<{ id: SearchTimeRange; label: string; seconds?: number }> = [
+    { id: 'any', label: 'Any time' },
+    { id: '24h', label: 'Past 24h', seconds: 86400 },
+    { id: '7d', label: 'Past 7 days', seconds: 7 * 86400 },
+    { id: '30d', label: 'Past 30 days', seconds: 30 * 86400 },
+  ];
+  const initialSearchPlan = route.page === 'search' && route.value ? planPostSearch(route.value) : undefined;
+  const searchedAddress = route.page === 'search' && !feedTopic ? parseProfileAddress(route.value) : null;
+  let resolvedAddressPubkey: string | null = null;
+  let addressLookupState: 'idle' | 'loading' | 'resolved' | 'not-found' = 'idle';
+  let addressController: AbortController | undefined;
+  let addressMetaCleanup: (() => void) | undefined;
   let related = readLocal<boolean>('relatedSearch', true);
-  let searchOrder = 'Best match';
+  let searchOrder: string = initialSearchPlan?.sort ?? 'Best match';
+  let searchTime: SearchTimeRange = 'any';
+  let searchTimeNow = Math.floor(Date.now() / 1000);
+  let searchPinReset = 0;
+  let pinnedSearchIds: string[] = [];
+  let pinnedSearchKey = '';
   let remoteIds = new Set<string>();
   let searchRun = 0;
   let searchCursors: SearchCursors | undefined;
   let searchExpansion = noExpansion;
   let searching = false, searched = false, searchMessage = '';
   let searchStarted = false;
+  $: searchTimeSeconds = searchTimeRanges.find(item => item.id === searchTime)?.seconds;
+  $: searchTimeSince = searchTimeSeconds ? Math.max(0, searchTimeNow - searchTimeSeconds) : undefined;
   $: canSearchMore = searchCursors?.some(cursor => cursor !== null) ?? true;
+  function stabilizeSearch(key: string, latest: Post[], visibleLimit: number) {
+    if (key !== pinnedSearchKey) {
+      pinnedSearchKey = key;
+      pinnedSearchIds = latest.slice(0, visibleLimit).map(p => p.id);
+      return { items: latest, updated: false };
+    }
+    if (!pinnedSearchIds.length && latest.length) {
+      pinnedSearchIds = latest.slice(0, visibleLimit).map(p => p.id);
+      return { items: latest, updated: false };
+    }
+    const stabilized = stabilizeSearchOrder(latest, pinnedSearchIds, p => p.id);
+    const visiblePinned = stabilized.slice(0, visibleLimit);
+    pinnedSearchIds = visiblePinned.map(p => p.id);
+    const updated = latest.length > 0 && hasBetterTopResults(latest, visiblePinned, p => p.id, 5);
+    return { items: stabilized, updated };
+  }
+  function showUpdatedSearch() {
+    searchPinReset++;
+    window.scrollTo({top:0,behavior:'instant'});
+  }
+  function changeSearchTime(next: SearchTimeRange) {
+    searchTime = next;
+    searchTimeNow = Math.floor(Date.now() / 1000);
+    searchPinReset++;
+    if (route.page === 'search' && route.value.length >= 2) {
+      searchRun++;
+      searching = false;
+      searchCursors = undefined;
+      void expandSearch();
+    }
+  }
   async function expandSearch(more = false) {
     if (searching) return;
+    if (!more) searchPinReset++;
     const run = ++searchRun;
     searching = true;
     searchMessage = '';
@@ -171,7 +230,8 @@
       // Matches appear as each relay delivers them. The awaits below only settle
       // where older results continue, once this batch's history has finished.
       const show = (ids: Set<string>) => { if (run === searchRun) remoteIds = ids; };
-      const readPage = (expansion: Expansion, cursors?: SearchCursors) => searchRelays(query, expansion, cursors, show, route.topic);
+      const readPage = (expansion: Expansion, cursors?: SearchCursors) =>
+        searchRelays(query, expansion, cursors, show, route.topic, searchTimeSince);
       const settle = (found: Awaited<ReturnType<typeof searchRelays>>, expansion: Expansion) => {
         remoteIds = found.ids;
         searchCursors = found.cursors;
@@ -396,9 +456,26 @@
     if (route.page === 'thread' && !seenHot.includes(route.value)) {
       seenHot = [...seenHot, route.value].slice(-500); writeLocal('seenHot', seenHot);
     }
+    if (searchedAddress) {
+      addressController = new AbortController();
+      addressLookupState = 'loading';
+      void resolveProfileAddress(searchedAddress, addressController.signal).then(pubkey => {
+        if (addressController?.signal.aborted) return;
+        resolvedAddressPubkey = pubkey;
+        addressLookupState = pubkey ? 'resolved' : 'not-found';
+        if (pubkey) {
+          addressMetaCleanup?.();
+          addressMetaCleanup = observeReferences([], [pubkey]);
+        }
+      }).catch(() => {
+        if (!addressController?.signal.aborted) addressLookupState = 'not-found';
+      });
+    }
     document.addEventListener('click', intercept);
     document.addEventListener('keydown', keypress);
     return () => {
+      addressController?.abort();
+      addressMetaCleanup?.();
       hotAssistance.reset(); hotObserver.reset();
       assistance.reset();
       activeCleanup?.();
@@ -446,14 +523,20 @@
   $: profName = route.page === 'profile' ? ($canSeeAuthor(route.value) ? displayName(route.value,profile) : 'Profile') : '';
   $: if (active && isFeedPage) source = savedFeed ? visibleSaved : feedTopic
     ? [...$posts.filter(p => matchesTopic(p,feedTopic)), ...$comments.filter(p => mentionsTopic(p,feedTopic))] : $posts;
-  $: plan = route.page === 'search' && route.value ? planPostSearch(route.value) : undefined;
-  $: lexical = active && plan ? new Map(source.map(p => [p.id, keywordScore(plan!, p, displayName(p.pubkey, $profiles[p.pubkey]))] as const)) : new Map<string, number>();
-  $: assisted = plan && related && allowModel(plan) ? plan : undefined;
+  $: plan = route.page === 'search' && route.value ? planPostSearch(route.value, searchTimeNow) : undefined;
+  $: effectivePlan = plan && searchTimeSince !== undefined
+    ? { ...plan, since: plan.since !== undefined ? Math.max(plan.since, searchTimeSince) : searchTimeSince }
+    : plan;
+  $: lexical = active && effectivePlan ? new Map(source.map(p => {
+    const profile = $profiles[p.pubkey];
+    return [p.id, keywordScore(effectivePlan!, p, displayName(p.pubkey, profile), profile)] as const;
+  })) : new Map<string, number>();
+  $: assisted = effectivePlan && related && allowModel(effectivePlan) ? effectivePlan : undefined;
   $: if (assisted && !pageVisible) assistance.pause();
     else if (active) assistance.update(assisted, assisted ? [...source.filter(p => remoteIds.has(p.id)), ...source.filter(p => !remoteIds.has(p.id))]
       .filter(p => (lexical.get(p.id) ?? -1) >= 0) : []);
-  $: minimum = semanticFloor(plan, $assistance.scores);
-  $: matchScores = active && plan ? new Map([...lexical].map(([id, score]) => [id, relevance(score, $assistance.scores.get(id), minimum)])) : new Map<string, number>();
+  $: minimum = semanticFloor(effectivePlan, $assistance.scores);
+  $: matchScores = active && effectivePlan ? new Map([...lexical].map(([id, score]) => [id, relevance(score, $assistance.scores.get(id), minimum)])) : new Map<string, number>();
   $: activeOrder = route.page === 'search' ? searchOrder : selectedFeed?.order ?? sorting;
   $: if (active && isFeedPage) {
     const followSet = selectedFeed?.source === 'following' ? new Set($follows) : $follows;
@@ -492,17 +575,31 @@
   $: aiCandidates = aiHotActive ? hotCandidates(allowedCandidates,baseHot,hotInterest) : [];
   $: hotAssistance.update(aiHotActive ? hotInterest : '',aiCandidates,hotScope);
   $: if (active && isFeedPage) ranked = hotActive ? ($hotAssistance.scores.size ? rankHot(allowedCandidates,{...hotOptions,ai:$hotAssistance.scores}) : baseHot)
-    : [...allowedCandidates].sort((a,b) => {
-      const score = (p:Post) => activeOrder === 'Best match' ? matchScores.get(p.id) ?? 0 : activeOrder === 'New' ? p.created_at
-        : ($likes[p.id]?.length || 0) + ($replyCounts.roots.get(p.id) || 0);
-      return score(b)-score(a) || b.created_at-a.created_at || a.id.localeCompare(b.id);
-    });
+    : route.page === 'search' && activeOrder === 'Best match'
+      ? rankSearchResults(allowedCandidates, matchScores, {
+          now: searchTimeNow,
+          follows: new Set($follows),
+          distance: (key: string) => $graphInfo[key]?.distance,
+          knownBy: (key: string) => $graphInfo[key]?.followedByFriends ?? 0,
+        })
+      : [...allowedCandidates].sort((a,b) => {
+          const score = (p:Post) => activeOrder === 'New' ? p.created_at
+            : ($likes[p.id]?.length || 0) + ($replyCounts.roots.get(p.id) || 0);
+          return score(b)-score(a) || b.created_at-a.created_at || a.id.localeCompare(b.id);
+        });
   $: if (active && isFeedPage) rankedById = new Map(ranked.map(p=>[p.id,p]));
   $: stableFeed = isFeedPage && route.page !== 'search';
   $: if (mounted) feedPresentation.update(`${activeOrder}:${feedScope}:${$account?.pubkey || 'guest'}`,
     ranked.map(p=>p.id), stableFeed && pageVisible,
     hotActive && navigator.onLine !== false ? $hotSignals.some(signal=>rankedById.has(signal.target)) : undefined);
-  $: ordered = stableFeed ? $feedPresentation.ids.map(id=>rankedById.get(id)).filter((p):p is Post=>Boolean(p)) : ranked;
+  $: searchPinKey = route.page === 'search'
+    ? `${route.value}|${route.topic ?? ''}|${searchOrder}|${searchTime}|${related}|${$account?.pubkey || 'guest'}|${searchPinReset}`
+    : '';
+  $: searchPresentation = route.page === 'search'
+    ? stabilizeSearch(searchPinKey, ranked, limit)
+    : { items: ranked, updated: false };
+  $: searchUpdateAvailable = route.page === 'search' && searchPresentation.updated;
+  $: ordered = stableFeed ? $feedPresentation.ids.map(id=>rankedById.get(id)).filter((p):p is Post=>Boolean(p)) : searchPresentation.items;
   $: visible = ordered.slice(0,limit);
   function showUpdatedPosts() {
     feedPresentation.reveal();
@@ -553,7 +650,9 @@
     : route.page === 'search' ? (feedTopic ? 'Discussions in t/' + feedTopic + '.' : 'Discussions and topics.')
     : pageSubtitles[route.page] ?? '';
   $: if (active) document.title =
-    (route.page === 'thread' && thread ? thread.title.slice(0, 70) : title) +
+    (route.page === 'thread' && thread ? thread.title.slice(0, 70)
+      : route.page === 'search' && route.value ? route.value.slice(0, 70) + (feedTopic ? ' · t/' + feedTopic : ' · Search')
+      : title) +
     ' · Nostreddit';
   async function withBusy(key: string, work: () => Promise<void>, fallback: string) {
     if (busy.has(key)) return;
@@ -863,7 +962,7 @@
       {/await}
       {/if}
       {#if route.page === 'search'}
-        {@const searchedProfile = !feedTopic ? profileKeyFromPath(route.value) : null}
+        {@const searchedProfile = !feedTopic ? (profileKeyFromPath(route.value) ?? resolvedAddressPubkey) : null}
         <div class="search-assist">
           <label><input type="checkbox" checked={related} onchange={e => {
             related = e.currentTarget.checked; writeLocal('relatedSearch', related);
@@ -877,16 +976,38 @@
           {#if !searching}<button class="outline compact" disabled={route.value.length < 2} onclick={() => expandSearch()}><Icon name="search" size={15}/>{searchMessage ? 'Try again' : 'Search again'}</button>{/if}
           <small role="status" class:loading-state={searching}>{searching ? 'Searching discussions…' : searchMessage || (searched ? (ordered.length ? `Found ${ordered.length} matching discussion${ordered.length === 1 ? '' : 's'}.` : canSearchMore ? 'No matches in this batch. Load more to search older discussions.' : 'No matching discussions within your current filters.') : 'Enter at least two characters to search.')}</small>
         </div>
-        {#if searchedProfile}<a class="search-profile" href={profileUrl(searchedProfile)}><Icon name="user" /> Open Nostr profile <Icon name="next" size={15} /></a>{/if}
+        {#if searchedProfile}
+          {@const directMeta = $profiles[searchedProfile]}
+          <a class="search-profile" href={profileUrl(searchedProfile)}>
+            {#if resolvedAddressPubkey && searchedAddress}
+              <ProxyAvatar pubkey={searchedProfile} profile={directMeta} size={32}/>
+              <span class="search-profile-label">
+                <strong>{$canSeeAuthor(searchedProfile) ? displayName(searchedProfile, directMeta) : searchedAddress.label}</strong>
+                <small>{searchedAddress.label}</small>
+              </span>
+            {:else}
+              <Icon name="user" /> Open Nostr profile
+            {/if}
+            <Icon name="next" size={15} />
+          </a>
+        {:else if searchedAddress && addressLookupState === 'loading'}
+          <p class="quiet" role="status">Looking up {searchedAddress.label}…</p>
+        {/if}
         {#if topicMatches.length}<div class="search-topics">{#each topicMatches as slug}<a href={topicPath(slug)}><TopicIcon {slug} small />{feedTopic ? 'Open ' : ''}t/{slug}</a>{/each}</div>{/if}
       {/if}
       {#if ['home','topic','following','network','custom'].includes(route.page)}<FeedComposer oncreate={compose}/>{/if}
       <div class="feed-heading">
         {#if route.page === 'home'}<h1 class="visually-hidden">Home feed</h1>{/if}
         {#if route.page === 'search'}
-          <select class="search-order" aria-label="Sort search results" bind:value={searchOrder}>
-            {#each ['Best match','New','Top','Hot'] as order}<option value={order}>{order}</option>{/each}
-          </select>
+          <div class="search-controls">
+            <select class="search-order" aria-label="Sort search results" bind:value={searchOrder}>
+              {#each ['Best match','New','Top','Hot'] as order}<option value={order}>{order}</option>{/each}
+            </select>
+            <select class="search-order" aria-label="Time range" value={searchTime}
+              onchange={e => changeSearchTime(e.currentTarget.value as SearchTimeRange)}>
+              {#each searchTimeRanges as option}<option value={option.id}>{option.label}</option>{/each}
+            </select>
+          </div>
         {:else}
         <div class="sort-bar" role="group" aria-label="Sort discussions">
           {#each orders as o}<button
@@ -918,6 +1039,11 @@
           {:else}<span></span>{/if}
           {#if $feedPresentation.pending}<button class="pending-updates" onclick={showUpdatedPosts}>Show updated posts</button>
           {:else if hotActive && (route.page === 'home' || route.page === 'topic')}<button onclick={refreshHot}>Refresh Hot</button>{/if}
+        </div>
+      {:else if route.page === 'search'}
+        <div class="hot-controls">
+          <span></span>
+          {#if searchUpdateAvailable}<button class="pending-updates" onclick={showUpdatedSearch}>Show updated results</button>{/if}
         </div>
       {/if}
       <section bind:this={feedList} use:watchFeedSize class="feed-list" aria-label="Discussions">

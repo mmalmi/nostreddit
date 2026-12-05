@@ -1468,7 +1468,11 @@ main > .feed-heading:first-child { margin-top: 0; }
 .search-assist label {display:inline-flex; align-items:center; gap:.45rem; font-weight:600; cursor:pointer}
 .search-assist input {accent-color:var(--accent, #276549); width:1rem; height:1rem; margin:0}
 .search-assist small {color:var(--muted)}
+.search-controls {display:flex; align-items:center; flex-wrap:wrap; gap:.45rem}
 .search-order {font:inherit; font-size:.84rem; border:1px solid var(--line); border-radius:.5rem; padding:.37rem .5rem; background:var(--paper); color:inherit}
+.search-profile-label {display:flex; flex-direction:column; min-width:0; line-height:1.25}
+.search-profile-label small {color:var(--muted); font-size:12px; font-weight:400; overflow:hidden; text-overflow:ellipsis}
+.search-profile > svg:last-child {margin-left:auto}
 
 .refine-search {display:none}
 @media (max-width:710px) {
