@@ -42,6 +42,42 @@ test('a failed deferred view exposes an accessible recovery action', async ({ br
   } finally { await context.close(); }
 });
 
+test('a retired lazy chunk after a server update reloads automatically once', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    await allowFixtureAuthors(context);
+    let retired = true;
+    await context.route('**/SettingsPage-*.js', route => {
+      if (retired) {
+        retired = false;
+        return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' });
+      }
+      return route.continue();
+    });
+    await context.route('**/settings', async route => {
+      if (route.request().headers()['x-iris-refresh-shell'] === '1') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><html><head><script type="module" src="/assets/index-updated99.js"></script></head><body></body></html>',
+        });
+      }
+      return route.continue();
+    });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.goto('/');
+    await expect(page.locator('[data-route-active="true"] article').first()).toBeVisible();
+    const reloaded = page.waitForEvent('load');
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await reloaded;
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Feeds', exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 for (const width of [390, 1440]) {
   test(`a deferred profile header reserves its final height at ${width}px`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, serviceWorkers: 'block', viewport: { width, height: 960 } });

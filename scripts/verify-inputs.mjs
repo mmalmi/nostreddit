@@ -11,9 +11,9 @@ const treeCore = readFileSync('vendor/hashtree-core-0.4.3.tgz');
 if (createHash('sha512').update(treeCore).digest('base64') !== 'odtfys/CGuAT0uukaIUDmpNBl9Ugvw3Ym+2O8h8m6KtQlXZsJDwJieFHYLl7B+Pb6LL5D+k3jTBrSZH2ZYJNRQ==') {
   throw new Error('Unexpected Hashtree Core archive');
 }
-// Byte-for-byte copy of the immutable Iris Kit runtime-v0.2.18 Svelte UI release asset.
-const irisUi = readFileSync('vendor/iris-svelte-ui-runtime-v0.2.18.tgz');
-if (createHash('sha256').update(irisUi).digest('hex') !== 'aa7fe63e8bdaee3fc90853e014cd6ae3b063ab2bbe95e28d54d62e3379bcde96') {
+// Byte-for-byte copy of the immutable Iris Kit runtime-v0.2.20 Svelte UI release asset.
+const irisUi = readFileSync('vendor/iris-svelte-ui-runtime-v0.2.20.tgz');
+if (createHash('sha256').update(irisUi).digest('hex') !== '348b5a3eb419bcf5a20a14b5b66b226bdd6bbdd7caa7f96d9f3df77074dc8715') {
   throw new Error('Unexpected Iris Kit UI archive');
 }
 if (createHash('sha256').update(readFileSync('vendor/iris-identity-aaa8a51.tgz')).digest('hex') !== 'fcfc59889fa2c9bfdf8ec68e79f5433eb6bc37b45829315f7750bb985486045a') {
