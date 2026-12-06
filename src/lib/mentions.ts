@@ -1,5 +1,6 @@
+import { decodeNip19Public } from '@iris/nostr-content/bech32';
+import { stripNostrReferencePrefix } from '@iris/nostr-content/references';
 import { hashtagParts, type TagPart } from './hashtags';
-import { decode } from 'nostr-tools/nip19';
 import { displayName, safeURL } from './ui';
 import { trimNoteUrl } from './media';
 import { hasTreeCapability, parseTreeAttachment } from './tree-embeds';
@@ -9,7 +10,7 @@ export type NotePart = TagPart & {url?:string; person?:string; event?:string};
 const keyPattern = /^[0-9a-f]{64}$/i;
 // Consume the whole identifier before decoding so a valid prefix of a corrupt
 // reference never becomes a link. Web URLs take precedence over their contents.
-const tokens = /(https?:\/\/[^\s<>]+|(?<![\p{L}\p{N}_/:])(?:nostr:)?(?:npub|nprofile|note|nevent)1[a-z0-9]+(?![\p{L}\p{N}_/])|\b[0-9a-f]{64}\b)/giu;
+const tokens = /(https?:\/\/[^\s<>]+|(?<![\p{L}\p{N}_/:])nostr:@?(?:npub|nprofile|note|nevent)1[a-z0-9]+(?![\p{L}\p{N}_/])|(?<![\p{L}\p{N}._+\-/:])@(?:npub|nprofile|note|nevent)1[a-z0-9]+(?![\p{L}\p{N}_/])|(?<![\p{L}\p{N}_/:@])(?:npub|nprofile|note|nevent)1[a-z0-9]+(?![\p{L}\p{N}_/])|\b[0-9a-f]{64}\b)/giu;
 
 export function noteParts(text: string, tags: readonly string[][]): NotePart[] {
   if (!text) return [];
@@ -26,14 +27,14 @@ export function noteParts(text: string, tags: readonly string[][]): NotePart[] {
       return token.length === value.length ? link : [link, {text:value.slice(token.length)}];
     }
     if (named?.has(value)) return {text:value,person:value};
-    if (/^(?:nostr:)?(?:npub|nprofile|note|nevent)1[a-z0-9]+$/i.test(value)) {
-      try {
-        const pointer = decode(value.replace(/^nostr:/i, ''));
-        const person = pointer.type === 'npub' ? pointer.data : pointer.type === 'nprofile' ? pointer.data.pubkey : '';
-        const event = pointer.type === 'note' ? pointer.data : pointer.type === 'nevent' ? pointer.data.id : '';
-        if (keyPattern.test(person)) return {text:value,person};
-        if (keyPattern.test(event)) return {text:value,event};
-      } catch { /* Keep incomplete references readable as ordinary text. */ }
+    if (/^(?:nostr:@?|@)?(?:npub|nprofile|note|nevent)1[a-z0-9]+$/i.test(value)) {
+      const pointer = decodeNip19Public(stripNostrReferencePrefix(value));
+      if (pointer?.type === 'npub' || pointer?.type === 'nprofile') {
+        return {text:value, person:pointer.pubkey};
+      }
+      if (pointer?.type === 'note' || pointer?.type === 'nevent') {
+        return {text:value, event:pointer.id};
+      }
     }
     return hashtagParts(value);
   });

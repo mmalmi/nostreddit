@@ -11,7 +11,7 @@ const people = [npubEncode(pubkey), nprofileEncode({pubkey, relays:['wss://examp
 
 test('Nostr URIs and bare identifiers resolve event and profile references amid punctuation', () => {
   for (const [identifiers, field, key] of [[events,'event',id],[people,'person',pubkey]] as const) {
-    for (const identifier of identifiers) for (const value of [identifier,'nostr:'+identifier,'NOSTR:'+identifier.toUpperCase()]) {
+    for (const identifier of identifiers) for (const value of [identifier,'@'+identifier,'nostr:'+identifier,'nostr:@'+identifier,'NOSTR:'+identifier.toUpperCase()]) {
       const text = 'See ('+value+'), then #Nostr.';
       const parts = noteParts(text,[]);
       assert.equal(parts.map(part=>part.text).join(''),text);
@@ -32,7 +32,7 @@ test('malformed, embedded, unsupported and wrong-length identifiers remain ordin
     'nostr:'+short,'nostr:'+shortPubkey,'nostr:'+events[0].slice(0,-4),
     'nostr:'+events[0]+'b','nostr:'+people[0]+'x','nostr:'+events[0]+'1',
     'nostr:'+events[0].slice(0,12).toUpperCase()+events[0].slice(12),
-    'prefix'+events[0],people[0]+'_suffix',people[0]+'/file.txt',
+    'prefix'+events[0],'user@'+people[0],people[0]+'_suffix',people[0]+'/file.txt',
     'nostr:'+nsecEncode(new Uint8Array(32).fill(1)),
   ]) {
     const parts = noteParts(value,[]);
