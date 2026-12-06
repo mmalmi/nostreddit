@@ -23,12 +23,8 @@ import { startTopicCatalog } from './topic-catalog-store';
 import type { HotSignal } from './hot';
 import { pairBunker, readBunkerSession, signWithBunker, type BunkerSession } from './bunker';
 import {
-  getSharedLoginClient,
   initSharedLoginFlag,
-  isSharedLoginEnabled,
-  isSharedLoginUnavailableError,
-  readSharedLoginSelection,
-  writeSharedLoginSelection,
+  sharedLogin,
   type SharedLoginAccount,
 } from './sharedLogin';
 export { relayUrls, pendingWrites, outboxReady, outboxError, syncing, type Post };
@@ -1059,7 +1055,13 @@ export function createHotObserver() {
     if(pending.some(id=>!seen.has(id))&&seen.size<160){clearTimeout(timer);timer=setTimeout(flush,seen.size?350:60);}
   }};
 }
-function remember(session:Account, sk?:Uint8Array, bunker?:BunkerSession, sharedName?:string) {
+function remember(
+  session: Account,
+  sk?: Uint8Array,
+  bunker?: BunkerSession,
+  sharedName?: string,
+  options: { writeSelection?: boolean } = {},
+) {
   if (session.method === 'shared') {
     try { localStorage.removeItem(keyStorage); } catch {}
   } else {
@@ -1069,65 +1071,34 @@ function remember(session:Account, sk?:Uint8Array, bunker?:BunkerSession, shared
   accountEpoch++;
   cancelSignerRequests(); bunkerSession = bunker;
   secret?.fill(0); secret = sk; account.set(session);
-  if (isSharedLoginEnabled()) {
+  if (options.writeSelection !== false && sharedLogin.isEnabled()) {
     if (session.method === 'shared') {
-      writeSharedLoginSelection({
-        kind: 'shared',
-        pubkey: session.pubkey,
-        ...(sharedName ? { name: sharedName } : {}),
-      });
+      void sharedLogin.selectSharedAccount(session.pubkey, sharedName ? { name: sharedName } : undefined);
     } else {
-      writeSharedLoginSelection({ kind: 'local', pubkey: session.pubkey });
+      sharedLogin.selectLocalAccount(session.pubkey);
     }
   }
 }
 async function hydrateSharedAccount(startupEpoch: number) {
-  if (!isSharedLoginEnabled()) return;
-  let sharedAccounts: SharedLoginAccount[];
-  try {
-    sharedAccounts = await getSharedLoginClient().listAccounts({ timeoutMs: 3_500 });
-  } catch {
-    // Bridge blocked, offline, or slow: keep guest browsing or existing session usable.
-    return;
-  }
-  if (startupEpoch !== accountEpoch || !isSharedLoginEnabled()) return;
-  const selection = readSharedLoginSelection();
-  if (selection?.kind === 'signed_out') return;
-  if (selection?.kind === 'shared') {
-    const match = sharedAccounts.find((item) => item.pubkey === selection.pubkey);
-    if (match) {
-      if (match.name && match.name !== selection.name) {
-        writeSharedLoginSelection({ kind: 'shared', pubkey: match.pubkey, name: match.name });
-      }
-      const current = get(account);
-      if (current?.pubkey !== match.pubkey || current?.method !== 'shared') {
-        account.set({ pubkey: match.pubkey, method: 'shared' });
-      }
-      return;
+  if (!sharedLogin.isEnabled()) return;
+  const current = get(account);
+  const resolution = await sharedLogin.resolveStartupSession({
+    currentAccountKind: current ? (current.method === 'shared' ? 'shared' : 'local') : 'none',
+    currentPubkey: current?.pubkey ?? null,
+    timeoutMs: 3_500,
+  });
+  if (startupEpoch !== accountEpoch || !sharedLogin.isEnabled()) return;
+  if (resolution.action === 'activate') {
+    const latest = get(account);
+    if (latest?.pubkey !== resolution.account.pubkey || latest?.method !== 'shared') {
+      account.set({ pubkey: resolution.account.pubkey, method: 'shared' });
     }
-    writeSharedLoginSelection(null);
-    const fallback = sharedAccounts.at(-1) ?? null;
-    if (fallback) {
-      account.set({ pubkey: fallback.pubkey, method: 'shared' });
-      writeSharedLoginSelection({
-        kind: 'shared',
-        pubkey: fallback.pubkey,
-        ...(fallback.name ? { name: fallback.name } : {}),
-      });
-    } else if (get(account)?.method === 'shared') {
+  } else if (resolution.action === 'sign_out') {
+    if (get(account)?.method === 'shared') {
+      cancelSignerRequests();
       account.set(null);
     }
-    return;
   }
-  if (get(account)) return;
-  const target = sharedAccounts.at(-1);
-  if (!target) return;
-  account.set({ pubkey: target.pubkey, method: 'shared' });
-  writeSharedLoginSelection({
-    kind: 'shared',
-    pubkey: target.pubkey,
-    ...(target.name ? { name: target.name } : {}),
-  });
 }
 function restoreAccount() {
   initSharedLoginFlag();
@@ -1160,9 +1131,8 @@ function restoreAccount() {
       }
     }
   } catch { /* Invalid or unavailable local account storage leaves guest mode active. */ }
-  if (!restoredLocal && isSharedLoginEnabled()) {
-    const selection = readSharedLoginSelection();
-    if (selection?.kind === 'signed_out') return;
+  if (!restoredLocal && sharedLogin.isEnabled()) {
+    const selection = sharedLogin.readSelection();
     if (selection?.kind === 'shared') {
       account.set({ pubkey: selection.pubkey, method: 'shared' });
     }
@@ -1170,23 +1140,24 @@ function restoreAccount() {
   }
 }
 export async function listSharedAccounts(): Promise<SharedLoginAccount[]> {
-  if (!isSharedLoginEnabled()) return [];
+  if (!sharedLogin.isEnabled()) return [];
   try {
-    return await getSharedLoginClient().listAccounts({ timeoutMs: 3_500 });
+    const session = await sharedLogin.getSession({ timeoutMs: 3_500 });
+    return session.accounts;
   } catch {
     return [];
   }
 }
 export async function signInShared(pubkey?: string) {
-  const client = getSharedLoginClient();
-  const accounts = await client.listAccounts();
+  const session = await sharedLogin.getSession();
   const normalized = pubkey?.trim().toLowerCase();
   const target = normalized
-    ? accounts.find((item) => item.pubkey === normalized)
-    : accounts.at(-1);
+    ? session.accounts.find((item) => item.pubkey === normalized)
+    : (session.activeAccount ?? session.accounts.at(-1));
   if (!target) throw new Error('No Iris Login profile was found.');
-  const verified = await client.getPublicKey(target.pubkey);
-  remember({ pubkey: verified, method: 'shared' }, undefined, undefined, target.name);
+  const verified = await sharedLogin.getClient().getPublicKey(target.pubkey);
+  await sharedLogin.selectSharedAccount(verified, { name: target.name });
+  remember({ pubkey: verified, method: 'shared' }, undefined, undefined, target.name, { writeSelection: false });
 }
 type Extension = {getPublicKey():Promise<string>; signEvent(event:EventTemplate):Promise<NostrEvent>};
 function extension() {
@@ -1197,36 +1168,71 @@ function extension() {
 export async function signInExtension() {
   const pubkey = await extension().getPublicKey();
   if (!hexKey.test(pubkey)) throw new Error('The extension returned an invalid public key.');
+  if (sharedLogin.isEnabled()) {
+    const shared = await sharedLogin.registerExtension({ pubkey });
+    if (shared) {
+      remember({ pubkey: shared.pubkey, method: 'shared' }, undefined, undefined, shared.name, { writeSelection: false });
+      return;
+    }
+  }
   remember({pubkey,method:'extension'});
 }
 export async function signInBunker(connection:string, signal:AbortSignal, onAuth:(url:string)=>void) {
   const paired = await pairBunker(connection, {signal,onAuth});
   signal.throwIfAborted();
+  if (sharedLogin.isEnabled()) {
+    const shared = await sharedLogin.importRemoteSigner(
+      { pubkey: paired.pubkey, connection: paired.bunker.connection, clientKey: paired.bunker.clientKey },
+      { signal },
+    );
+    signal.throwIfAborted();
+    if (shared) {
+      remember({ pubkey: shared.pubkey, method: 'shared' }, undefined, undefined, shared.name, { writeSelection: false });
+      return;
+    }
+  }
   remember({pubkey:paired.pubkey, method:'bunker'}, undefined, paired.bunker);
 }
 export async function importAccount(input:string) {
+  const trimmed = input.trim();
   const { getPublicKey } = await loadPure();
   let sk:Uint8Array;
-  try { const decoded = decode(input.trim()); if (decoded.type !== 'nsec') throw Error(); sk = decoded.data; getPublicKey(sk); }
+  try {
+    if (/^[0-9a-f]{64}$/i.test(trimmed)) {
+      sk = new Uint8Array(32);
+      for (let i = 0; i < 32; i += 1) sk[i] = parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+      getPublicKey(sk);
+    } else {
+      const decoded = decode(trimmed);
+      if (decoded.type !== 'nsec') throw Error();
+      sk = decoded.data;
+      getPublicKey(sk);
+    }
+  }
   catch { throw new Error('Enter a valid Nostr secret key starting with nsec1.'); }
+  if (sharedLogin.isEnabled()) {
+    try {
+      const shared = await sharedLogin.importNsec(trimmed);
+      if (shared) {
+        sk.fill(0);
+        remember({ pubkey: shared.pubkey, method: 'shared' }, undefined, undefined, shared.name, { writeSelection: false });
+        return;
+      }
+    } catch (error) {
+      sk.fill(0);
+      throw error;
+    }
+  }
   remember({pubkey:getPublicKey(sk),method:'local'},sk);
 }
 export async function createProfile(name: string) {
   const displayName = name.trim();
   if (!displayName || displayName.length > 60) throw new Error('Choose a display name of up to 60 characters.');
   if (/nsec1[0-9a-z]+/i.test(displayName)) throw new Error('Use the secret key to sign in to your existing profile.');
-  if (isSharedLoginEnabled()) {
-    let created: SharedLoginAccount | null = null;
-    try {
-      created = await getSharedLoginClient().createAccount({ name: displayName });
-    } catch (error) {
-      if (!isSharedLoginUnavailableError(error)) {
-        throw error;
-      }
-      // Bridge unavailable or timed out: fall back to a local key on this device.
-    }
+  if (sharedLogin.isEnabled()) {
+    const created = await sharedLogin.createAccount({ name: displayName });
     if (created) {
-      remember({ pubkey: created.pubkey, method: 'shared' }, undefined, undefined, displayName);
+      remember({ pubkey: created.pubkey, method: 'shared' }, undefined, undefined, displayName, { writeSelection: false });
       await publish({kind:0, tags:[], content:JSON.stringify({name:displayName, display_name:displayName})});
       return;
     }
@@ -1244,8 +1250,8 @@ export function signOut() {
   accountEpoch++;
   localStorage.removeItem(keyStorage); cancelSignerRequests(); bunkerSession = undefined;
   secret?.fill(0); secret = undefined; account.set(null);
-  if (isSharedLoginEnabled()) {
-    writeSharedLoginSelection({ kind: 'signed_out' });
+  if (sharedLogin.isEnabled()) {
+    void sharedLogin.signOut();
   }
 }
 export async function signEvent(template:EventTemplate):Promise<NostrEvent> {
@@ -1259,8 +1265,8 @@ export async function signEvent(template:EventTemplate):Promise<NostrEvent> {
     try { signed = await signWithBunker(bunkerSession, session.pubkey, structuredClone(template), {signal,onAuth:url=>signerAuthUrl.set(url)}); }
     finally { if (signal === signerRequests.signal) signerAuthUrl.set(''); }
   } else if (session.method === 'shared') {
-    if (!isSharedLoginEnabled()) throw new Error('Shared login is disabled.');
-    const signer = getSharedLoginClient().createEventSigner(session.pubkey);
+    if (!sharedLogin.isEnabled()) throw new Error('Shared login is disabled.');
+    const signer = sharedLogin.createEventSigner(session.pubkey);
     signed = structuredClone(await signer.signEvent(structuredClone(template)));
   } else signed = session.method === 'local' && secret ? finalizeEvent(template,secret) : structuredClone(await extension().signEvent(structuredClone(template)));
   if (!verifyEvent(signed) || signed.pubkey !== session.pubkey || signed.kind !== template.kind ||

@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import type { EventTemplate } from 'nostr-tools/pure';
 import type { RemoteNostrIdentitySigner } from '@iris/identity/remoteSigner';
+import { SHARED_LOGIN_REMOTE_SIGNER_PERMISSIONS } from './sharedLogin';
 
 export interface BunkerSession { connection: string; clientKey: string }
 interface Interaction { signal: AbortSignal; onAuth: (url: string) => void }
@@ -45,7 +46,7 @@ async function withSigner<T>(session: BunkerSession, resume: boolean, interactio
   try {
     signer = await connectRemoteNostrIdentitySigner({
       connection:session.connection, clientSecretKey:key, resume, switchRelays:!resume,
-      permissions:'sign_event', clientMetadata:{name:'Nostreddit', url:'https://nostreddit.iris.to'},
+      permissions:SHARED_LOGIN_REMOTE_SIGNER_PERMISSIONS, clientMetadata:{name:'Nostreddit', url:'https://nostreddit.iris.to'},
       timeoutMs:90_000, signal:interaction.signal, onAuth:interaction.onAuth,
       transport: {
         subscribe: (relays, filters, receive) => {

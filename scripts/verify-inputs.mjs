@@ -17,9 +17,9 @@ if (createHash('sha256').update(irisUi).digest('hex') !== 'd645b3362adaf1e05c2db
   throw new Error('Unexpected Iris Kit UI archive');
 }
 const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
-  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.30/iris-identity-0.5.5.tgz')
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.31/iris-identity-0.6.0.tgz')
 );
-if (!irisIdentityEntry?.includes('integrity: sha512-iaDVolfkja8mxBIxcvXwaevT0TbnYdAKufQAPxqX6zlP4Mv1o+1pxCeLj+pMuU21xTx9VBxSQ7A5h9go7FWJfw==')) {
+if (!irisIdentityEntry?.includes('integrity: sha512-I9E9zdLpQxXz/iSDrsWVQnzYtug7rdqh8lvik73Xigyjv8ukZzMyFlMGCr9jrSIUTe685u4cWBog2XNH8Eyv+g==')) {
   throw new Error('Unexpected Iris Kit identity release pin');
 }
 await verifyEmbeddedGraph();
