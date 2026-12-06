@@ -16,8 +16,11 @@ const irisUi = readFileSync('vendor/iris-svelte-ui-runtime-v0.2.20.tgz');
 if (createHash('sha256').update(irisUi).digest('hex') !== '348b5a3eb419bcf5a20a14b5b66b226bdd6bbdd7caa7f96d9f3df77074dc8715') {
   throw new Error('Unexpected Iris Kit UI archive');
 }
-if (createHash('sha256').update(readFileSync('vendor/iris-identity-aaa8a51.tgz')).digest('hex') !== 'fcfc59889fa2c9bfdf8ec68e79f5433eb6bc37b45829315f7750bb985486045a') {
-  throw new Error('Unexpected Iris Kit identity archive');
+const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.25/iris-identity-0.5.3.tgz')
+);
+if (!irisIdentityEntry?.includes('integrity: sha512-Ob6gFgfy2wqt5AweKqJq4ut+M5LiUQjnup7fLkZ5NegFStRBXkvkglcJAN6WT3wG28wGVc/aIX2+rOCU54YyKw==')) {
+  throw new Error('Unexpected Iris Kit identity release pin');
 }
 await verifyEmbeddedGraph();
 const modelInputs = {

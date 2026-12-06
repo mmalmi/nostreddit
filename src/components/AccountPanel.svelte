@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { npubEncode } from 'nostr-tools/nip19';
   import { profileUrl } from '../lib/profile-url';
-  import { account, profiles, signInExtension, signInBunker, createProfile, importAccount, signOut, saveProfile } from '../lib/network';
+  import { account, profiles, signInExtension, signInBunker, signInShared, listSharedAccounts, createProfile, importAccount, signOut, saveProfile } from '../lib/network';
+  import { getSharedLoginBackupUrl, getSharedLoginOrigin, isSharedLoginEnabled, type SharedLoginAccount } from '../lib/sharedLogin';
   import { displayName } from '../lib/ui';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -21,8 +23,15 @@
   }
 
   let nameInput: HTMLInputElement | undefined;
+  let sharedAccounts: SharedLoginAccount[] = [];
+  let mounted = true;
   onMount(() => {
     if (!$account && nameInput?.closest('dialog')?.open) { nameInput.focus(); nameInput.select(); }
+    if (!$account && isSharedLoginEnabled()) {
+      void listSharedAccounts().then((items) => {
+        if (mounted) sharedAccounts = items;
+      });
+    }
   });
   let confirmingSignOut = signOutProfileId;
   let mode: 'new' | 'existing' | 'retry-name' = 'new';
@@ -30,7 +39,7 @@
   let bunker = '', showBunker = false, authUrl = '';
   let connection: AbortController | undefined;
   function cancelBunker() { connection?.abort(); connection = undefined; authUrl = ''; busy = false; }
-  onDestroy(cancelBunker);
+  onDestroy(() => { mounted = false; cancelBunker(); });
   function switchMode(next: typeof mode) {
     mode = next;
     error = '';
@@ -52,7 +61,7 @@
       changeName(pasted);
     }
   }
-  async function submit(method: 'extension' | 'new' | 'import' | 'bunker') {
+  async function submit(method: 'extension' | 'new' | 'import' | 'bunker' | 'shared', sharedPubkey?: string) {
     if (busy) return;
     busy = true;
     error = '';
@@ -61,6 +70,7 @@
       if (method === 'new') await createProfile(name);
       else if (method === 'extension') await signInExtension();
       else if (method === 'bunker') await signInBunker(bunker, attempt!.signal, url => authUrl = url);
+      else if (method === 'shared') await signInShared(sharedPubkey);
       else await importAccount(secret.trim());
       secret = ''; bunker = ''; authUrl = '';
       notify(method === 'new' ? 'Profile created' : 'Signed in');
@@ -117,6 +127,9 @@
     <h2>Your profile</h2>
     <p>{displayName($account.pubkey, $profiles[$account.pubkey])}</p>
     <a class="outline wide" href={profileUrl($account.pubkey)} onclick={onclose}><Icon name="user"/> View profile</a>
+    {#if $account.method === 'shared'}
+      <a class="outline wide" href={getSharedLoginBackupUrl(npubEncode($account.pubkey), getSharedLoginOrigin())} target="_blank" rel="noopener noreferrer"><Icon name="key"/> Back up key on Iris Login <Icon name="external"/></a>
+    {/if}
     <button class="text-button" onclick={() => confirmingSignOut = $account.pubkey}><Icon name="logout"/> Sign out</button>
   {:else if mode === 'new'}
     <h2>Create a profile</h2>
@@ -128,6 +141,9 @@
     <button class="text-button" disabled={busy} onclick={() => switchMode('existing')}>Use an existing profile</button>
   {:else}
     <h2>Sign in to your profile</h2>
+    {#each sharedAccounts as shared (shared.pubkey)}
+      <button class="outline wide" disabled={busy} onclick={() => submit('shared', shared.pubkey)}><Icon name="user"/> Continue as {shared.name || displayName(shared.pubkey, $profiles[shared.pubkey])} (Iris Login)</button>
+    {/each}
     <button class="outline wide" disabled={busy} onclick={() => submit('extension')}><Icon name="key"/> Sign in with extension</button>
     {#if showBunker}
       <form onsubmit={(e) => {e.preventDefault(); submit('bunker')}}>

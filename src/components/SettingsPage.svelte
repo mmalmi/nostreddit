@@ -85,7 +85,7 @@
             onchange={(event) => setShowClientTag(event.currentTarget.checked)} /></label>
         </section>
         <Outbox/>
-        {#key $account.pubkey + ':' + $account.method}<ProfileBackup {active} method={$account.method}/>{/key}
+        {#key $account.pubkey + ':' + $account.method}<ProfileBackup {active} method={$account.method} pubkey={$account.pubkey}/>{/key}
       {:else}
         <p class="state">Sign in to back up your profile.</p>
       {/if}

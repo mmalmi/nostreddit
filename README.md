@@ -42,7 +42,7 @@ Profile URLs use npub and old hexadecimal links still open. A profile shows its 
 
 Existing profiles can sign in with a browser extension, secret key, or **Sign in with remote signer** under **Use an existing profile**. Paste a `bunker://` link from a NIP-46 signer and approve the connection there. The first screen keeps account creation separate. The browser saves only the signer's connection address and a client credential, never the profile's private key or the single-use pairing secret. Reloading reuses the approved client credential; signing opens a short-lived channel only to the signer's relays. Sign-out removes the saved credential. Signer authorization links open only after a click.
 
-Bunker connections use the shared `@iris/identity/remoteSigner` from Iris Kit commit `aaa8a5186427e2dc5542bd64fbc86cec0de408b8`, pinned in `vendor/iris-identity-aaa8a51.tgz` with SHA-256 `fcfc59889fa2c9bfdf8ec68e79f5433eb6bc37b45829315f7750bb985486045a`. The consumer override uses the app's existing `nostr-tools` 2.25.2 for both packages.
+Bunker connections and default-on Iris Login (`login.iris.to`) shared sessions use `@iris/identity` `0.5.3` pinned to the immutable Iris Kit `runtime-v0.2.25` release tarball with its SHA-512 integrity hash in `pnpm-lock.yaml`. The consumer override uses the app's existing `nostr-tools` 2.25.2 for both packages.
 
 ## Data and trust
 
