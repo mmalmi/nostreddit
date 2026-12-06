@@ -11,6 +11,7 @@ import { readSearchPage, type SearchHistory } from './discovery/relay-search';
 import { planPostSearch } from './discovery/query';
 import { checkSearch } from './search';
 import { relayUrls, searchRelayUrls, testRelays, type RelayConnection, type Request, type Response } from './relayTypes';
+import { acceptRelayEvent, acceptRelayEventHeader } from './relayEventGuard';
 
 void warmupVerifier();
 
@@ -48,6 +49,8 @@ const runtime = new NostrRuntime({
   relays: [], store: new MemoryEventStore(2300), batchWindowMs: 50,
   historyTimeoutMs: 6500, publishTimeoutMs: 8500, maxSubscriptions: 80,
   websocketImplementation: RelaySocket,
+  beforeParse: acceptRelayEventHeader,
+  beforeVerify: acceptRelayEvent,
 });
 let configuredSearchRelayUrls = [...searchRelayUrls];
 let searchController = new AbortController();
@@ -80,8 +83,7 @@ let delivery = Promise.resolve();
 const database = openDb('nostreddit-feed-v1', 1, db => db.createObjectStore('snapshots')).catch(() => null);
 
 function emit(event: NostrEvent) {
-  if (event.content.length > 64000 || event.tags.length > ([3,10000].includes(event.kind) ? 20000 : 5000) ||
-      !Number.isSafeInteger(event.created_at) || event.created_at < 0 || event.created_at > Date.now()/1000+600) return;
+  if (!acceptRelayEvent(event)) return;
   queue.set(event.id, event);
   if (flushTimer === undefined) flushTimer = setTimeout(() => {
     const events = [...queue.values()];
@@ -227,7 +229,7 @@ self.onmessage = async (message: MessageEvent<Request>) => {
       return;
     }
     const result = await runtime.query([{ kinds: [req.kind], authors: [req.pubkey], limit: 1 }], {
-      cache: 'network-only', deadline: Date.now() + 5500,
+      cache: 'network-only', deadline: Date.now() + 5500, beforeParse: null, beforeVerify: null,
     });
     if (!result.complete || !result.sources.some(source => source.complete))
       throw new Error('Could not read your existing profile or follows. Try again when a relay is reachable.');
