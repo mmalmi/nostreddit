@@ -52,7 +52,7 @@ test('offline build rejects undersized and malformed bundles even with matching 
     }));
     await assert.rejects(verifyEmbeddedGraph(directory));
   });
-  await fixture(async directory=>{assert.equal((await verifyEmbeddedGraph(directory)).graph.size().users,25805);});
+  await fixture(async directory=>{assert.equal((await verifyEmbeddedGraph(directory)).graph.size().users,provenance.snapshot.users);});
 });
 
 test('refresh validates before writing and leaves the proven pair intact on failed input',async()=>{
@@ -79,6 +79,6 @@ test('a healthy refresh writes a pair accepted by the offline build',async()=>{
         files:{'mobile.bin':metadata(bundled)},mobile_roots:{}},readFile:async()=>bundled,
     })});
     assert.equal(result.source.graphCompletedAt,provenance.source.graphCompletedAt+1);
-    assert.equal((await verifyEmbeddedGraph(directory)).graph.size().users,25805);
+    assert.equal((await verifyEmbeddedGraph(directory)).graph.size().users,provenance.snapshot.users);
   });
 });
