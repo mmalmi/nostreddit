@@ -1,96 +1,65 @@
 # Nostreddit
 
-[Nostreddit](https://nostreddit.iris.to) is a Reddit-style forum on Nostr. Read a thread without signing in, browse a topic, or sign in and publish using your own Nostr identity.
+[Nostreddit](https://nostreddit.iris.to) is an offline-first, Reddit-style forum
+on Nostr. Read discussions without signing in, browse any topic, or sign in with
+your own Nostr identity to post, vote, and tip.
 
-Source: [GitHub](https://github.com/mmalmi/nostreddit) · [git.iris.to](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/nostreddit)
+Source: [GitHub](https://github.com/mmalmi/nostreddit) ·
+[git.iris.to](https://git.iris.to/#/npub1xdhnr9mrv47kkrn95k6cwecearydeh8e895990n3acntwvmgk2dsdeeycm/nostreddit)
 
-## Using the forum
+## Highlights
 
-- Open a topic such as [/t/photography](https://nostreddit.iris.to/t/photography). Posts match by their Nostr `t` tags or written hashtags. New topic names work immediately. Old `/r/…` links temporarily redirect to `/t/…`, including when opened in the offline app.
-- Use the **Create a post** prompt above the feed, its link shortcut, or **Create post** in the header. Choose **Text** or **Link**, enter a required **Topic** and title, and add an optional body. Opening the editor from a topic selects it automatically. Post drafts stay on this device when you close the editor or switch post types. The selected topic becomes a signed tag without adding a visible `#hashtag` to your title or body. Topics are shared names with no creation step, owners, admins or membership. Topic headers use the name and a generated hashtag icon.
-- Browse Hot, New, Top, Following, and In network. Search discussions by title, author, topic, or meaning; submitting a search fetches matching relay posts automatically. Try “find posts about live rock performances.” Best match puts the most relevant discussions first. Paste a note or nevent to open its discussion, or an npub or nprofile to open its profile. A bare hexadecimal ID opens a discussion unless it identifies a known profile. In global search, a single hashtag such as `#bitcoin` opens its topic. Within a topic, it finds discussions tagged with both and offers a link to the other topic. Enter multiple hashtags to find discussions matching all of them. Search blocks secret-key pastes. Open a Nostr profile, or read replies, mentions, reactions, and Lightning tips in Notifications. In Notifications, reactions to one post share a row. Tips on the same post also share a row across dates. Expand it to see each sender, amount, and date. When one person reacts to multiple posts on the same UTC day, you can expand their row to open each post. Busy posts stay grouped if splitting them would add rows. Posts tagging more than ten distinct people appear in Notifications only if you follow the author or the post is identifiable as a direct reply to you. The badge counts unseen rows. Viewing a row or opening its discussion saves its read status for this account on this device. The browser keeps up to 100 recent notifications available when relays are offline. Sender names use the same avatars as post bylines. Saved posts are stored in the browser.
-- Create a profile with the suggested name or choose your own. Returning users can sign in with a NIP-07 extension or an nsec. To back up a local profile, open Settings → Profile backup and reveal its secret key. Others can read your posts without using Nostreddit.
-- Text and link posts are signed kind 1 events with a topic and subject. Replies preserve thread references. Comments nest beneath their parent, with inline replies, collapsible branches, and Top, New, and Old sibling sorting. Post and reply permalinks use NIP-19 `note1…` identifiers. Existing hexadecimal links open the same discussion, including its topic context. A comment permalink shows its own branch. Likes publish kind 7 events, and undo issues a deletion request. Public follows and mutes preserve other entries on your lists. Posts, replies, likes, follows, mutes, and profile edits save on this device immediately. Settings → Outbox shows pending changes and lets you retry delivery. On reconnect, list and profile edits merge into the latest signed record. An imported profile can edit offline without overwriting fields it hasn’t fetched yet.
-- Tip a participant who has a Lightning address or LNURL set on their profile. Use a browser wallet or take the invoice to another wallet. Tip amounts default to the currency for your device region, or USD when that region has no supported currency. Settings → Appearance → Tip currency lets you change it. Lightning invoices settle in sats.
-- Choose **View reactions** in a post or comment’s three-dot menu to see its upvotes and tips. Upvotes show your own vote first, then people you follow, then people farther away in the graph. Among your follows, people followed by more of your other follows come first. The list uses personalized PageRank when scores are already available. The Tips tab lists senders by total tipped and shows the message on each sender’s largest tip, if it has one. Anonymous tips share one row. Hold or right-click the upvote or tip button to open its tab directly. The three-dot menu also lets you copy a link or note ID, save a bookmark, and view or copy the original signed event JSON.
+- **Permissionless topics:** Any topic such as [/t/photography](https://nostreddit.iris.to/t/photography) works immediately through signed Nostr `t` tags or inline hashtags, with no channel creation step, owners, or admins.
+- **Feeds and custom views:** Browse Hot, New, Top, Following, and In network, or create custom feeds filtered by topics, keywords, and authors.
+- **Discussions and threads:** Signed kind-1 text and link posts with photo albums, native media, verified Hashtree attachments, nested collapsible comments (Top/New/Old), `note1…` permalinks, and Lightning tips.
+- **Search:** Global and topic-scoped search supporting `"exact phrases"`, `-exclusions`, `from:`, `since:`/`until:`, `has:`, NIP-19/NIP-05 lookups, and optional on-device MiniLM semantic matching.
+- **Accounts and offline PWA:** Local key generation, NIP-07 extensions, NIP-46 remote signers (`bunker://`), or Iris Login (`login.iris.to`), backed by an installable service worker, cached notifications, and an offline publishing outbox.
+- **Web of trust:** Local `nostr-social-graph` filtering by follow distance (default 5 hops) and mute consensus, bootstrapped from a verified snapshot and updated via bounded NIP-77 catch-up.
 
-To invite a friend, open your profile and use **Copy link**. They can open it, choose **Follow**, and create a profile; the requested follow completes after sign-in. Cancelling sign-in cancels that request. Following adds that person to their personal graph. Follow your friend back to see their posts in Following; friends of followed people can appear in In network under the default visibility settings. Profile public keys also work in search.
+The **Hot** feed ranks recent discussions locally in the browser using
+social-graph-weighted likes, replies, and tips (personalized PageRank by
+default), recency decay, an on-device linear taste model trained on your opens,
+bookmarks, votes, and replies, and optional local MiniLM interest matching.
 
-In network fetches recent discussions from up to 256 friends of followed people, sampled across the signed contact lists of up to 64 direct follows. The request is limited to 80 discussions and runs only while a network feed is open. This includes new topics without requiring the posts to have appeared in Home first. Existing distance and mute filters still apply.
+## Data and privacy
 
-Posts and comments show an 18-pixel avatar beside the author's name. Avatars use a local Iris identicon while the photo loads or if it is missing. If the proxy fails, the identicon stays in place without downloading the original photo.
+Dedicated feed and graph workers run `nostr-pubsub` and `nostr-social-graph`
+with bounded relay requests, signature verification, and no backend database.
+Remote images use the configurable Iris image proxy by default, Hashtree
+attachments check SHA-256 hashes before opening, text searches contact search
+relays only on submit, and optional local AI personalization and semantic search
+run entirely inside a browser worker without sending post text or interests to
+an external AI provider.
 
-Settings → Image proxy controls how remote images and video thumbnails load. The Iris proxy is enabled by default. You can disable fallback to the original image host for other media or configure your own proxy servers and signing settings.
+## Development and testing
 
-Settings → Network → Relays shows each address with its current connection status. Add, edit or remove rows, then choose **Save relays** to store up to eight addresses in this browser. Changes apply to posts, publishing, keyword search and graph syncing immediately; replacing the selection stops pending searches and graph syncing on the previous relays. Custom selections disable the public graph bootstrap and public search-relay fallback. Keyword search depends on the selected relays supporting search. Restore defaults re-enables the shipped public discovery services.
-
-Hot ranks recent likes, tips and unique replying profiles. A reply has half the weight of a like; each profile contributes only its strongest reaction to a discussion, regardless of how many replies it writes. Direct follows retain full weight. By default, personalized PageRank shares influence across indirect connections, so one large follow list cannot give every profile a full vote. Settings → Hot feed → **Weight reactions by connection strength** switches this off and restores distance-based weighting. Old activity fades, self-reactions do not count, and tip amounts do not buy position. Different keys or graph paths do not prove different people. It mixes authors and leaves one in five places for a fresh unendorsed post when one is available. Topics from saved posts and recently opened posts help personalize the order. New and Top remain available. Feeds update in small batches. Cards below the viewport automatically follow the latest order. If an update would bring a post into the viewport or change the order above it, **Show updated posts** lets you apply it when you’re ready. Likes, replies, deletions and graph filters still update immediately. Changing the sort applies the selected order.
-
-Connection strength uses the optional `nostr-social-graph/ranking` entry from [nostr-social-graph 3.1.1](https://github.com/mmalmi/nostr-social-graph/releases/tag/v3.1.1). It loads in the graph worker only for Hot, calculates personalized PageRank with damping 0.5, and caches one result in memory until the graph, profile or pending mutes change. Author lookups reuse it. There is no persistent ranking cache, background timer or additional network request. Version 3.1.1 reduces graph preparation and iteration work while preserving the scores. Turning ranking off releases its in-memory result. Oversized graphs or unavailable scoring fall back to distance weights. The library also offers an experimental GrapeRank variant, which Nostreddit does not use: per-profile confidence caps did not bound a cluster's combined influence in our comparison.
-
-Settings → Hot feed also includes **Learn from your activity** (on by default), a lightweight local linear model that learns from threads you open and read, bookmarks, upvotes, replies, and tips to personalize Hot without extra relay requests, timers, or downloads. Its code loads only after you have activity, stores a bounded tuple history in this browser, and can be toggled off or cleared anytime with **Reset learned taste**.
-
-Settings → Hot feed offers optional local AI personalization. Enter interests, or leave them blank to use saved posts or the current topic. The existing pinned MiniLM model boosts matching meanings without removing discussions or overriding topic tags and graph settings. Social ranking appears immediately and remains the default. AI runs in one worker on at most 48 candidates at a time, with a 72-document budget per feed visit, and releases the runtime after idle. Hidden tabs stop inference. Three bounded sets of meaning scores stay on the device for fast offline reuse. Interests and post text are never sent to an AI provider.
-
-Appearance follows your device by default. In Settings → Appearance, you can switch to Light or Dark and choose a Forest, Ocean, Plum, or Ember palette. Both choices are saved in this browser.
-
-The control beside **Feeds** lets you add, rename, reorder, edit, or remove feeds. Home always stays first. Custom feeds can show all discussions, people you follow, your network, or saved posts, filtered by topics, included or excluded keywords, and author public keys. Alternatives within a filter match any value; separate filters combine. Topic and author filters fetch a bounded set of matching relay posts, while keywords filter loaded titles and text on this device. Existing mute and network settings still apply. Each feed can remember its own Hot, New, or Top order. Preferences persist in this browser and update across its tabs. **Restore defaults** restores the original navigation and keeps custom feeds; **Undo removal** brings back the last removed feed. Following clearly distinguishes having no follows from having follows whose posts have not loaded.
-
-[Settings](https://nostreddit.iris.to/settings) lets guests and signed-in readers choose their feed order, image previews, and social graph filters. The default maximum is five follow steps. Choose Unlimited to include distant profiles, or turn off social-graph mute filtering. Your own mutes still apply. The same rules apply to discussions, comments, profiles, reactions, notifications, and tip senders.
-
-Profile URLs use npub and old hexadecimal links still open. A profile shows its author's top-level posts and fetches older relay history when recent activity is mostly replies. Choose **Load more discussions** to continue. The Known followers and Following tabs show known public relationships under the selected graph filters. Iris Kit checkmarks show direct follows in blue, two-step connections in gray, and profiles followed by more than ten direct connections in gold. The expandable profile explanation distinguishes your personal follow graph from the public discovery graph used for guests and profiles without follows. These badges describe connections, not verified identity or endorsement. Profile pages use Iris Kit’s Svelte avatar, display-name, social-distance badge, and copy controls. The profile editor preserves custom fields and event tags, and lets you review changes before publishing. The build checks the vendored Iris Kit UI archive against its pinned SHA-256.
-
-Existing profiles can sign in with a browser extension, secret key, or **Sign in with remote signer** under **Use an existing profile**. Paste a `bunker://` link from a NIP-46 signer and approve the connection there. The first screen keeps account creation separate. The browser saves only the signer's connection address and a client credential, never the profile's private key or the single-use pairing secret. Reloading reuses the approved client credential; signing opens a short-lived channel only to the signer's relays. Sign-out removes the saved credential. Signer authorization links open only after a click.
-
-Bunker connections and default-on Iris Login (`login.iris.to`) shared sessions use `@iris/identity` `0.5.3` pinned to the immutable Iris Kit `runtime-v0.2.25` release tarball with its SHA-512 integrity hash in `pnpm-lock.yaml`. The consumer override uses the app's existing `nostr-tools` 2.25.2 for both packages.
-
-## Data and trust
-
-A dedicated worker runs `nostr-pubsub` for bounded relay subscriptions, verified event ingestion and acknowledged writes. IndexedDB keeps a small snapshot for subsequent visits. After the first successful online visit a service worker caches the public app shell, so previously loaded discussions can be opened offline.
-
-Nostreddit can be installed as a standalone app using the browser’s install or Add to Home Screen command. Vite PWA builds the manifest and the service worker. An update activates after tabs using the previous worker close. Queued posts and profile edits stay in IndexedDB across updates. Previously loaded discussions are available within a bounded local history. New relay data, external players, and Lightning invoices require a connection.
-
-On first use with the default relays, a worker loads the bundled discovery graph and checks the signed `social-graph` directory for a current mobile snapshot. A retained personal graph takes priority. Follow and mute list revisions reconcile in the background on the selected relays. Guests and profiles without follows use the public graph for discovery. A profile with follows uses its own graph. Settings → Content filters controls the maximum follow distance (default five) and whether to hide authors with more mutes than follows at the nearest distance with an opinion (default on). Personal mutes always apply. These rules cover public posts, replies, likes, named tip senders, notifications, profile metadata, search results and local bookmarks. Signed contact lists, deletions and wallet confirmations still run independently of display filters. The bundled v4 graph comes from the publisher’s signed mobile snapshot and includes follow and mute list event IDs with completeness flags. Maintainers can refresh the bundle with `pnpm refresh:social-graph` and review the signed event ID, directory hash and file checksum in `public/socialGraphSnapshot.provenance.json`. Normal builds use the checked-in file offline. The build and browser both verify its checksum. Default public updates must contain at least 10,000 users and retain at least half the bundled graph’s coverage, within the mobile byte, node and edge limits. Invalid, truncated, undersized or unavailable updates leave bundled discovery usable in memory, without saving an untouched bundle as a personal cache; the next visit retries the public source; this coverage check does not apply to saved personal graphs or custom relay settings. A saved personal graph takes precedence. On first use the bundled graph is ready immediately, while a bounded fresh signed snapshot replaces bundled rows in the background. Actual personal events received during loading are retained when newer, and complete personal rows take precedence over partial public projections. Optional Negentropy catch-up verifies public follow and mute events, prioritizes the graph relay, and tries the selected relays within its bounded pass. Each pass covers up to 500 authors with a 2 MiB budget and a 30-second deadline. While the tab is active, the next pass starts one minute after the previous pass ends. Incomplete lists remain eligible for download. Unsigned UI changes stay separate from the persisted signed graph. Submitting a text search contacts relay.ditto.pub and search.nos.today; typing alone does not send a query. The feed and graph workers use bounded requests. Hidden tabs suspend relay connections.
-
-Discussion search shows loaded keyword matches immediately and fetches matching relay posts as soon as a search is submitted. Queries support `"exact phrases"`, `-exclusions`, `from:` authors, `since:`/`until:` dates, `has:media|image|video|link`, `sort:` overrides, time-range filtering, Latin diacritic folding, light inflection stemming, and direct NIP-05 / `iris.to/<name>` profile lookups. **Best match** blends relevance with anti-spam quality, social-graph proximity, recency, and author diversity, while keeping visible results pinned in place and offering **Show updated results** when better top matches arrive. A literal topic link such as t/cats appears first, even before that topic has been seen. With **Match related meanings** enabled, the first submitted text search loads about 33 MiB of optional assets from this site. The quantized MiniLM model, keyword index and hashtag scorer from Iris Client run in a browser worker. They rank a bounded window of up to 160 visible discussions. The offline shell caches these assets on demand. Turning the option off keeps keyword search available. Search sends the literal subject first, then adds a bounded set of related words or hashtags when the optional model is ready. Model loading or failure never delays literal retrieval. Live arrivals queue behind the current ranking batch so they cannot repeatedly cancel its progress. Full-text queries use the search relays. Indexed hashtag lookups use the regular feed relays, including for literal topic searches such as “nature.” A hashtag-only search also checks for the tag in post text. The initial search reads at most three batches to get past sparse or filtered results. **Load more results** continues into older batches while keeping earlier matches. A short or filtered batch does not end the search; an empty response marks the end of the connected relays' results, not all of Nostr. The model runs locally in either case. Model attribution and input hashes are included in the distribution.
-
-Photo albums show four previews in feeds and up to 32 attachments in the full post. Long untitled notes use body text instead of an oversized headline. Open a photo to expand it. Small public photos opened from hosts that permit caching are kept for offline revisits. Direct audio and video use native playback, and YouTube and Vimeo players load on request. Hashtree attachments verify downloaded blocks before opening.
-
-Click a hashtag in a headline, post, or reply to open its topic feed. Publishing signs each distinct hashtag as a lowercase Nostr `t` tag, with the selected topic first. A tagged reply links to its own branch. Public hashtag notes can appear in multiple matching topics. On a topic page, the search field shows a removable topic chip. Searches match discussions within that topic, including posts with a written hashtag. Remove the chip to search everywhere. Topic feeds and scoped results show the author first and carry the topic into discussion links. Community addresses do not determine topic feeds, and topic browsing does not fetch community definitions. Existing NIP-72/NIP-22 thread references remain readable and replies retain their scope. A shared tag does not confer moderator control. Saved posts, profile keys and drafts belong to the current browser.
-
-Hashtree attachments accept Iris-style `htree://nhash…/filename` links, equivalent bare nhash paths and Iris Drive fragment links. Opening an attachment fetches hash-addressed blocks from the Iris Blossom readers, checks their SHA-256 hashes, and decrypts them on the device. Verified wire blocks are retained for offline revisits within an 80 MiB / 512-block cache. Inline reads are limited to 64 MiB of plaintext; larger items can be opened in Iris Drive.
-
-Hot reads engagement for up to 160 eligible posts independently of which cards are on screen. On Home it also reads recent likes from up to 64 follows (or nearby public-graph authors for guests), fetching at most 48 referenced discussions. These are bounded history requests, with no idle polling. All authors and activity still pass through the current social-graph policy. Counts represent the events available from connected relays, not a complete network-wide total.
-
-Recent routes retain their mounted views, drafts and scroll position. Returning from a post restores the same feed card, even if an earlier photo gained dimensions while the feed was hidden. The post’s **Back** link returns to the feed it was opened from. The browser suite permanently covers this at mobile and desktop sizes, including forward/back navigation, incoming posts, and delayed photos.
-
-The reader uses the vendored `@hashtree/core` 0.4.0 archive from [Hashtree TS runtime v0.5.27](https://github.com/mmalmi/hashtree/releases/tag/hashtree-ts-runtime-v0.5.27), the same SHA-512 pin as Iris Social. The build verifies the archive; the frozen lockfile pins its MessagePack, hashing and bech32 dependencies.
-
-## Reproducing and testing
-
-Use Node.js 26.13.1 and pnpm 10.28.2. The project was built on macOS arm64. It produces static HTML, CSS, JavaScript workers and data files. There is no server database. Dependencies and release tarballs are pinned in `pnpm-lock.yaml`.
+Requires Node.js `>=22.12.0` and pnpm `10.28.2`. Dependencies and vendored
+archives are pinned in `pnpm-lock.yaml` and checked on build.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
-pnpm check
-pnpm test
-pnpm build
-pnpm test:browser
-pnpm test:relay-privacy
+pnpm dev                 # Vite dev server at http://127.0.0.1:43162
+pnpm check               # Svelte and TypeScript checks
+pnpm test                # unit tests
+pnpm build               # input verification + production build
+pnpm test:browser        # Playwright browser suite (isolated loopback relay)
+pnpm test:relay-privacy  # relay privacy checks
 ```
 
-The browser suite requires Playwright's Chromium installation matching the locked Playwright version. It uses a dedicated production build and a loopback relay, isolated from public Nostr. For an idle CPU sample including workers, run `node scripts/measure-idle.mjs <running-site-url>`. To compare distance, PageRank and GrapeRank against signed local relay samples, run `pnpm exec tsx scripts/compare-ranking.ts SNAPSHOT ROOT EVENTS.jsonl [MORE.jsonl...]`; the command is read-only and verifies signatures. Samples are incomplete relay observations, not proof of identity or a human relevance benchmark. To develop against your own relay, set `VITE_NOSTR_RELAYS` before building. This also disables the public starter feed, remote graph bootstrap and optional graph catch-up.
-
-The topic directory remembers tags from discussions and replies seen on this device and ranks them by distinct visible authors over the last 30 days. Repeated posts from one author do not increase the count. These are bounded local samples, not network-wide popularity or proof of unique people. The same remembered tags appear in the post editor's suggestions. Current mute and graph settings also filter remembered counts.
-
-The catalog reuses `nostr-social-graph`'s `UniqueIds` with its own persisted dictionary, independent of graph snapshot IDs. It stores each public key once and numeric author references per tag, with limits of 512 tags, 2,048 authors total, 64 authors per tag, 8,192 tag/author pairs, and 16 tags per observed post. Newer evidence wins when limits are reached. It stores no post text or event IDs; expired evidence is pruned on activity, writes are batched, and there is no background polling. Browser storage failure leaves in-memory discovery available.
+Set `VITE_NOSTR_RELAYS` before building to develop against your own relay
+(disables public starter/bootstrap sources). Maintainers can refresh the signed
+discovery graph with `pnpm refresh:social-graph`, sample idle CPU with
+`node scripts/measure-idle.mjs <url>`, or compare ranking strategies offline
+with `pnpm exec tsx scripts/compare-ranking.ts SNAPSHOT ROOT EVENTS.jsonl`.
 
 ## Deploying
 
-`pnpm build && pnpm run deploy` publishes the verified `dist` bundle to the dedicated Cloudflare Worker configured in `wrangler.jsonc`. The custom domain serves the app entry point for direct topic, profile and thread links. GitHub and Hashtree carry the source history. Deployment credentials stay outside the checkout.
+- **Cloudflare Worker:** `pnpm build && pnpm run deploy` publishes `dist` using
+  `wrangler.jsonc`.
+- **Hashtree:** `pnpm release:hashtree` runs all checks, verifies the build
+  through `IRIS_NATIVE_RELEASE_GATE` (Iris Drive), and publishes the
+  `nostreddit-site` tree.
 
-Run `pnpm release:hashtree` to test, stage, and publish the `nostreddit-site`
-build. Set `IRIS_NATIVE_RELEASE_GATE` to the absolute path of
-`scripts/native-release-gate.mjs` in the approved Iris Sites checkout. The runner
-boots the candidate through a fresh Iris Drive profile before promotion.
+## License
+
+Nostreddit is available under the [MIT License](./LICENSE).
