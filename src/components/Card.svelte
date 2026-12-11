@@ -34,6 +34,7 @@
   import PostMenu from './PostMenu.svelte';
   import { onDestroy } from 'svelte';
   export let post: Post;
+  export let active = true;
   export let saved = false;
   export let preview = false;
   export let showPreviews = true;
@@ -201,8 +202,8 @@
   {#if renderEmbeds && (media.length || trees.length)}
     {#if photoAlbum && !trees.length}<div class="album-label"><Icon name="image" size={14}/>{media.length} photos</div>{/if}
     <div class="media-gallery" class:photos={photoAlbum && !trees.length} class:album-detail={full && photoAlbum && !trees.length}>
-      {#each shownMedia as item (item.url)}<MediaEmbed {item} compact={!full} tile={photoAlbum && !trees.length} gallery={images}/>{/each}
-      {#if trees.length}{#await import('./TreeEmbed.svelte') then { default: TreeEmbed }}{#each trees as attachment (attachment.url)}<TreeEmbed {attachment}/>{/each}{/await}{/if}
+      {#each shownMedia as item (item.url)}<MediaEmbed {item} active={active && !preview} compact={!full} tile={photoAlbum && !trees.length} gallery={images}/>{/each}
+      {#if trees.length}{#await import('./TreeEmbed.svelte') then { default: TreeEmbed }}{#each trees as attachment (attachment.url)}<TreeEmbed {attachment} active={active && !preview}/>{/each}{/await}{/if}
     </div>
     {#if shownMedia.length < media.length}<a class="album-more" href={permalink}>View all {media.length} photos <Icon name="next" size={14}/></a>{/if}
   {:else if !renderEmbeds}

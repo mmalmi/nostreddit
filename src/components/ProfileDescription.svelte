@@ -9,6 +9,7 @@
   import TranslationButton from './TranslationButton.svelte';
 
   export let about: string;
+  export let active = true;
   let expanded = false;
   let translated: Translations | undefined;
 
@@ -52,8 +53,8 @@
 <div class="description" data-translation-item>
   <NoteText parsedParts={expanded ? fullParts : preview} full showPreviews={expanded}/>
   {#if expanded}
-    {#each media as item (item.url)}<MediaEmbed {item} compact gallery={images}/>{/each}
-    {#each trees as attachment (attachment.url)}<TreeEmbed {attachment}/>{/each}
+    {#each media as item (item.url)}<MediaEmbed {item} {active} compact gallery={images}/>{/each}
+    {#each trees as attachment (attachment.url)}<TreeEmbed {attachment} {active}/>{/each}
   {/if}
   {#if hasMore}
     <button type="button" class="toggle" aria-expanded={expanded} onclick={() => expanded = !expanded}>{expanded ? 'Show less' : 'Show more'}</button>

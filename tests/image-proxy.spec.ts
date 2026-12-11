@@ -7,6 +7,7 @@ import { allowFixtureAuthors } from './helpers/graphPreferences';
 import { postUrl } from '../src/lib/post-url';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
+const webm=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALsEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggE0TbuMU6uEHFO7a1OsggLW7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMESJiECfQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYhYxX2s58Z2TZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgkLCBQLqBJJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjMuMTYuMTAwc3PWY8CLY8WIWMV9rOfGdk1nyKFFo4dFTkNPREVSRIeUTGF2YzYzLjI0LjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMAAfQ7Z1QRvngQCjv4EAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/p1r//Rxv0cb9HG/9HG/+IZ6PUxgAKOWgQDIANEBAAEQEAAYABhYL/QACIwAAKOWgQGQANEBAAEQEAAYABhYL/QACIwAAKOWgQJYANEBAAEQEAAYABhYL/QACIwAAKOWgQMgANEBAAEQEAAYABhYL/QACIwAAKOWgQPoANEBAAEQEAAYABhYL/QACIwAAKOWgQSwANEBAAEQEAAYABhYL/QACIwAAKOVgQV4ALEBAAEQEBRgAGFgv9AAIjAAo5aBBkAA0QEAARAQABgAGFgv9AAIjAAAo5aBBwgA0QEAARAQABgAGFgv9AAIjAAAHFO7a5G7j7OBALeK94EB8YIBtfCBAw==','base64');
 test('proxy settings reroute open tabs, profile images and posters and preserve opened photos offline', async ({page,context},info) => {
   await allowFixtureAuthors(context);
   const secret=generateSecretKey(), pubkey=getPublicKey(secret), stamp=Math.floor(Date.now()/1000);
@@ -25,8 +26,10 @@ test('proxy settings reroute open tabs, profile images and posters and preserve 
   const originalHits:string[] = [], proxyHits:string[]=[];
   let breakUnopened=false;
   await context.route('https://origin.example/**',async route => {
+    if (route.request().url()===clip) {
+      return route.fulfill({contentType:'video/webm',headers:{'Access-Control-Allow-Origin':'*','Accept-Ranges':'bytes'},body:webm});
+    }
     originalHits.push(route.request().url());
-    if (route.request().url()===clip) return route.abort();
     return route.fulfill({contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:png});
   });
   for (const host of ['imgproxy.iris.to','vidproxy.iris.to','proxy.example','video-proxy.example']) {
@@ -51,7 +54,7 @@ test('proxy settings reroute open tabs, profile images and posters and preserve 
   await card.screenshot({path:info.outputPath('feed-avatars.png')});
   const image=page.locator('.image-link img').first();
   await expect(image).toHaveAttribute('src',/^https:\/\/imgproxy\.iris\.to\/.+\/rs:fit:350:350\/dpr:2\//);
-  await expect(page.locator('.load .poster').first()).toHaveAttribute('src',/^https:\/\/vidproxy\.iris\.to\/.+\/thumb\//);
+  await expect(page.locator('video').first()).toHaveAttribute('poster',/^https:\/\/vidproxy\.iris\.to\/.+\/thumb\//);
   expect(originalHits).toEqual([]);
   const settings=await context.newPage();
   await settings.goto('/settings/network');
@@ -70,7 +73,7 @@ test('proxy settings reroute open tabs, profile images and posters and preserve 
   await expect(settings.getByRole('status',{name:''}).filter({hasText:'Saved'}).first()).toBeVisible();
   await expect(image).toHaveAttribute('src',/^https:\/\/proxy\.example\/images\//);
   await expect(authorPhoto).toHaveAttribute('src',/^https:\/\/proxy\.example\/images\//);
-  await expect(page.locator('.load .poster').first()).toHaveAttribute('src',/^https:\/\/video-proxy\.example\/.+\/thumb\//);
+  await expect(page.locator('video').first()).toHaveAttribute('poster',/^https:\/\/video-proxy\.example\/.+\/thumb\//);
   originalHits.length=0;
   await page.getByRole('link',{name:'Expand image: Harbor photo'}).click();
   const viewer=page.getByRole('dialog',{name:'Expanded image'});

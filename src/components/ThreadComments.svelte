@@ -14,6 +14,7 @@
 
   const replyPrefix = 'reply-' + crypto.randomUUID() + '-';
   export let routeActive = true;
+  export let mediaActive = true;
   export let thread: Post;
   export let saved: Post[];
   export let onaction: (action: string, post: Post) => void;
@@ -145,7 +146,7 @@
               </button>
             {:else}
               {#if row.missingParent && isEventId(p.parent) && p.parent !== p.id}<a class="parent-context" href={postUrl(p.parent)}>View parent comment</a>{/if}
-              <Card post={p} comment saved={saved.some(s => s.id === p.id)} onaction={handle}/>
+              <Card active={routeActive && mediaActive} post={p} comment saved={saved.some(s => s.id === p.id)} onaction={handle}/>
               {#if row.depth >= 5 && row.descendants}<a class="parent-context" href={postUrl(p.id)}>Continue this thread →</a>{/if}
               {#if active === p.id && $account}{@render composer(p, true)}{/if}
             {/if}

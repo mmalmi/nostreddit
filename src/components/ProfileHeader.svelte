@@ -17,6 +17,7 @@
 
   export let pubkey: string;
   export let active = true;
+  export let mediaActive = true;
   export let followBusy: boolean;
   export let muteBusy: boolean;
   export let onFollow: () => void;
@@ -96,7 +97,7 @@
     </div>
     <div class="profile-details">
     {#if profile?.about}
-      {#key pubkey}<ProfileDescription about={profile.about}/>{/key}
+      {#key pubkey}<ProfileDescription active={active && mediaActive && !enlarged} about={profile.about}/>{/key}
     {/if}
     {#if website || profile?.lud16}
       <div class="links">

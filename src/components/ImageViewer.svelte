@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { proxyImage } from '../lib/image-load';
+  import { acquireVideoOverlayPause } from '../lib/videoAutoplay';
   import Icon from './Icon.svelte';
 
   export let url = '';
@@ -95,6 +96,7 @@
 
   function showImageDialog(node: HTMLDialogElement) {
     const previousFocus = document.activeElement;
+    const releaseVideoPause = acquireVideoOverlayPause();
     function closeOnBackdrop(event: MouseEvent) {
       if (event.target !== node) return;
       const bounds = node.getBoundingClientRect();
@@ -105,6 +107,7 @@
     node.addEventListener('keydown', arrowKeys);
     node.showModal();
     return { destroy() {
+      releaseVideoPause();
       node.removeEventListener('click', closeOnBackdrop);
       node.removeEventListener('keydown', arrowKeys);
       if (node.open) node.close();

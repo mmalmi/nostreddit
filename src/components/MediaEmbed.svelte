@@ -3,9 +3,11 @@
   import { proxyImage, proxyPoster } from '../lib/image-load';
   import { imageProxySettings, type ImageProxySettings } from '../lib/image-proxy';
   import type { MediaItem } from '../lib/media';
+  import { autoplayVideos, videoAutoplay, videoOverlayOpen } from '../lib/videoAutoplay';
   import Icon from './Icon.svelte';
 
   export let item: MediaItem;
+  export let active = true;
   export let compact = false;
   export let tile = false;
   export let gallery: MediaItem[] = [];
@@ -76,7 +78,7 @@
       {/await}
     {/if}
   {:else}
-    {#if (compact || provider || item.clickToLoad) && !expanded}
+    {#if ((compact && item.kind !== 'video') || provider || item.clickToLoad) && !expanded}
       <button type="button" class="load" class:video onclick={loadPlayer}>
         {#if video}
           {#if item.poster || (item.kind === 'video' && $imageProxySettings.enabled)}
@@ -93,7 +95,10 @@
         referrerpolicy="strict-origin-when-cross-origin"></iframe>
     {:else if item.kind === 'video'}
       <!-- svelte-ignore a11y_media_has_caption (Only the author's media URL is available.) -->
-      <video controls playsinline preload="none" src={item.url} use:proxyPoster={{url:item.poster || item.url,width:transferWidth,videoThumbnail:!item.poster}} bind:this={player} use:pauseWhenHidden
+      <video controls loop playsinline preload="none" src={item.url}
+        use:proxyPoster={{url:item.poster || item.url,width:transferWidth,videoThumbnail:!item.poster}}
+        use:videoAutoplay={{enabled: $autoplayVideos, active: active && !$videoOverlayOpen, muted: true}}
+        bind:this={player}
         aria-label={item.alt || 'Video from ' + host} onerror={unavailable}></video>
     {:else if item.kind === 'audio'}
       <audio controls preload="none" src={item.url} bind:this={player} use:pauseWhenHidden

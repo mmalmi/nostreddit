@@ -122,6 +122,7 @@
   ];
   let documentVisible = document.visibilityState === 'visible';
   let pageVisible = active && documentVisible;
+  $: mediaActive = active && !modal;
   const route = readRoute();
   const feedTopic = route.page === 'topic' ? route.value : route.page === 'search' ? route.topic : undefined;
   let searchTopic = feedTopic;
@@ -967,6 +968,7 @@
           <a class="back-link" href={postUrl(thread.parent)}><Icon name="back" size={15}/>Parent comment</a>
         {/if}
         <Card
+          active={mediaActive}
           post={thread}
           contextTopic={threadTopic}
           saved={savedIds.has(thread.id)}
@@ -975,7 +977,7 @@
         />
         {#key thread.id}
           {#await import('./components/ThreadComments.svelte')}{@render loading()}
-          {:then {default: ThreadComments}}<ThreadComments routeActive={active} {thread} {saved} onaction={action} onSignIn={() => showModal('account')} {notify}/>
+          {:then {default: ThreadComments}}<ThreadComments routeActive={active} {mediaActive} {thread} {saved} onaction={action} onSignIn={() => showModal('account')} {notify}/>
           {:catch}{@render componentError()}{/await}
         {/key}
       {:else if $hiddenPostIds.has(route.value) || saved.some(p => p.id === route.value && !$canSeeAuthor(p.pubkey))}
@@ -999,7 +1001,7 @@
               {#await import('./components/ProfileHeader.svelte')}
         <div class="profile-loading loading-state" role="status"><p class="state">Loading profile…</p></div>
       {:then {default: ProfileHeader}}
-        <ProfileHeader {active} pubkey={route.value} followBusy={busy.has('follow')} muteBusy={busy.has('mute')}
+        <ProfileHeader {active} {mediaActive} pubkey={route.value} followBusy={busy.has('follow')} muteBusy={busy.has('mute')}
           onFollow={() => toggleFollow(route.value)} onMute={() => toggleMute(route.value)}
           onEdit={() => showModal('profile')}/>
       {:catch}
@@ -1093,6 +1095,7 @@
       {/if}
       <section bind:this={feedList} use:watchFeedSize class="feed-list" aria-label="Discussions">
         {#each visible as p (p.id)}<Card
+            active={mediaActive}
             contextTopic={feedTopic}
             {showPreviews}
             post={p}

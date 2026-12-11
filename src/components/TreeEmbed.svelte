@@ -2,18 +2,20 @@
   import { onDestroy } from 'svelte';
   import type { TreeAttachment } from '../lib/tree-embeds';
   import type { TreeResult } from '../lib/tree-reader';
+  import { autoplayVideos, videoAutoplay, videoOverlayOpen } from '../lib/videoAutoplay';
   import Icon from './Icon.svelte';
 
   export let attachment: TreeAttachment;
+  export let active = true;
 
   let current = '', objectUrl = '', error = '', loading = false;
   let result: TreeResult | null = null;
-  let active: AbortController | undefined, dialog: HTMLDialogElement, video: HTMLVideoElement;
+  let activeLoad: AbortController | undefined, dialog: HTMLDialogElement, video: HTMLVideoElement;
   let playing = false;
 
   function clear() {
-    active?.abort();
-    active = undefined;
+    activeLoad?.abort();
+    activeLoad = undefined;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = ''; error = ''; result = null; loading = false; playing = false;
   }
@@ -26,30 +28,23 @@
   async function load() {
     if (loading || attachment.mutable) return;
     const controller = new AbortController();
-    active = controller; error = ''; loading = true;
+    activeLoad = controller; error = ''; loading = true;
     const timer = setTimeout(() => controller.abort(), 30_000);
     try {
       const {loadTreeAttachment} = await import('../lib/tree-reader');
       const content = await loadTreeAttachment(attachment,controller.signal);
-      if (active !== controller) return;
+      if (activeLoad !== controller) return;
       if (content.type === 'file') objectUrl = URL.createObjectURL(content.blob);
       result = content;
     } catch (cause) {
-      if (active === controller) error = controller.signal.aborted ? 'The attachment timed out.' :
+      if (activeLoad === controller) error = controller.signal.aborted ? 'The attachment timed out.' :
         cause instanceof Error ? cause.message : 'Could not load this attachment.';
     } finally {
       clearTimeout(timer);
-      if (active === controller) { active = undefined; loading = false; }
+      if (activeLoad === controller) { activeLoad = undefined; loading = false; }
     }
   }
 
-  function pauseWhenHidden(element: HTMLVideoElement) {
-    const observer = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) element.pause(); });
-    const visibility = () => { if (document.hidden) element.pause(); };
-    observer.observe(element);
-    document.addEventListener('visibilitychange',visibility);
-    return {destroy() { observer.disconnect(); document.removeEventListener('visibilitychange',visibility); }};
-  }
   function play() {
     video.play().catch(() => { error = 'This browser could not play the video. You can still download it.'; });
   }
@@ -86,7 +81,7 @@
   {:else if objectUrl && attachment.kind === 'video'}
     <div class="video">
       <!-- svelte-ignore a11y_media_has_caption (A shared external file may not provide captions.) -->
-      <video use:pauseWhenHidden bind:this={video} src={objectUrl} controls playsinline preload="metadata" onplay={() => playing=true} onpause={() => playing=false} onended={() => playing=false}></video>
+      <video use:videoAutoplay={{enabled: $autoplayVideos, active: active && !$videoOverlayOpen, muted: true}} bind:this={video} src={objectUrl} controls loop playsinline preload="none" onplay={() => playing=true} onpause={() => playing=false} onended={() => playing=false}></video>
       {#if !playing}<button class="play" aria-label={'Play '+attachment.name} onclick={play}>▶</button>{/if}
     </div>
   {:else if objectUrl && attachment.kind === 'audio'}

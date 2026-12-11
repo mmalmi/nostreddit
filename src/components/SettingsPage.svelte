@@ -5,6 +5,7 @@
   import { npubEncode } from 'nostr-tools/nip19';
   import { displayName } from '../lib/ui';
   import { showClientTag, setShowClientTag } from '../lib/client-tag';
+  import { autoplayVideos, setAutoplayVideos } from '../lib/videoAutoplay';
   import { settingsTabs, type SettingsTab } from '../lib/settings-tabs';
   import Icon from './Icon.svelte';
   import RelaySettings from './RelaySettings.svelte';
@@ -66,6 +67,9 @@
         </label>
         <label><span>Show media previews in feeds</span><input type="checkbox" checked={showPreviews} onchange={(event) => {
           onPreviewsChange(event.currentTarget.checked);
+        }} /></label>
+        <label><span>Autoplay videos</span><input type="checkbox" checked={$autoplayVideos} onchange={(event) => {
+          setAutoplayVideos(event.currentTarget.checked);
         }} /></label>
       </section>
       <TranslationSettings/>
