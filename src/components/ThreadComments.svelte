@@ -1,9 +1,9 @@
 <script lang="ts">
   import { isEventId, postUrl } from '../lib/post-url';
   import { onMount, tick } from 'svelte';
-  import { account, comments, likes, mutes, observe, profiles, publishComment, type Post, type Profile } from '../lib/network';
+  import { account, comments, follows, likes, mutes, observe, profiles, publishComment, type Post, type Profile } from '../lib/network';
   import { hotPreferences } from '../lib/hot-preferences';
-  import { recordHotEngagement } from '../lib/hot-linear-store';
+  import { getCommentPersonalScores, hotLinearVersion, recordHotEngagement, warmHotLinearIfStored } from '../lib/hot-linear-store';
   import { graphInfo, observeAuthors } from '../lib/graph';
   import { commentRows, discussionPosts, visibleCommentRows, type CommentOrder } from '../lib/thread';
   import { readLocal, displayName, writeLocal } from '../lib/ui';
@@ -41,8 +41,14 @@
   $: useDraftOwner($account?.pubkey ?? '');
   $: members = discussionPosts(thread.id, $comments);
   $: if (mounted && routeActive) observeAuthors([thread.pubkey, ...members.slice(0,239).map(p => p.pubkey)]);
+  $: if (mounted && routeActive) warmHotLinearIfStored($account?.pubkey, $hotPreferences.personal);
   $: muted = new Set($mutes);
-  $: rows = commentRows(thread.id, members.filter(p => !muted.has(p.pubkey) && !$graphInfo[p.pubkey]?.muted), order, $likes);
+  $: followSet = new Set($follows);
+  $: visibleMembers = members.filter(p => !muted.has(p.pubkey) && !$graphInfo[p.pubkey]?.muted);
+  $: commentPersonalScores = order === 'top' && $hotPreferences.personal
+    ? getCommentPersonalScores($account?.pubkey, true, visibleMembers, $likes, followSet, $hotLinearVersion)
+    : undefined;
+  $: rows = commentRows(thread.id, visibleMembers, order, $likes, commentPersonalScores?.size ? commentPersonalScores : undefined);
   $: expanded = visibleCommentRows(rows, collapsed);
   $: visible = expanded.slice(0, limit);
   // Bound relay work to the displayed slice, including the active post.
@@ -78,7 +84,10 @@
     try {
       const published = await publishComment(parent, text);
       if ($account?.pubkey !== owner) return;
-      if ($hotPreferences.personal) recordHotEngagement(owner, thread, 'reply');
+      if ($hotPreferences.personal) {
+        recordHotEngagement(owner, parent, 'reply');
+        if (parent.id !== thread.id) recordHotEngagement(owner, thread, 'reply');
+      }
       lastPublished = published.id;
       drafts = {...drafts, [parent.id]: ''};
       if (active === parent.id) active = '';

@@ -38,3 +38,48 @@ test('malformed loops and deep discussions do not recurse or repeat entries', ()
   assert.equal(chain.at(-1)?.depth,1399);
   assert.equal(visibleCommentRows(chain,new Set(['0'])).length,1);
 });
+
+test('Top comment order incorporates personal linear lift while keeping New and Old strictly chronological', () => {
+  const olderNeutral = reply('older-neutral', 'root', 10);
+  const laterPreferred = reply('later-preferred', 'root', 20);
+  const popularNeutral = reply('popular-neutral', 'root', 30);
+  const closeNeutral = reply('close-neutral', 'root', 15);
+  const closePreferred = reply('close-preferred', 'root', 25);
+
+  const likes = {
+    'popular-neutral': ['u1', 'u2', 'u3', 'u4', 'u5'],
+    'close-neutral': ['u1', 'u2'],
+    'close-preferred': ['u1'],
+  };
+  const personal = new Map<string, number>([
+    ['later-preferred', 0.6],
+    ['close-preferred', 0.8],
+    ['older-neutral', Number.NaN],
+  ]);
+
+  // Empty personal map keeps exact baseline vote -> oldest order.
+  assert.deepEqual(
+    commentRows('root', [olderNeutral, laterPreferred], 'top', {}, new Map()).map(r => r.post.id),
+    ['older-neutral', 'later-preferred'],
+  );
+
+  // Under Top with personal lift:
+  // - 5-vote community leader stays #1 (5.4)
+  // - 1-vote strongly preferred comment (1.4 * 2.2 = 3.08) edges 2-vote neutral (2.4)
+  // - 0-vote preferred comment (0.4 * 1.9 = 0.76) beats 0-vote older neutral (0.4)
+  assert.deepEqual(
+    commentRows('root', [olderNeutral, laterPreferred, popularNeutral, closeNeutral, closePreferred], 'top', likes, personal)
+      .map(r => r.post.id),
+    ['popular-neutral', 'close-preferred', 'close-neutral', 'later-preferred', 'older-neutral'],
+  );
+
+  // New and Old ignore personal scores completely.
+  assert.deepEqual(
+    commentRows('root', [olderNeutral, laterPreferred, popularNeutral], 'new', likes, personal).map(r => r.post.id),
+    ['popular-neutral', 'later-preferred', 'older-neutral'],
+  );
+  assert.deepEqual(
+    commentRows('root', [olderNeutral, laterPreferred, popularNeutral], 'old', likes, personal).map(r => r.post.id),
+    ['older-neutral', 'later-preferred', 'popular-neutral'],
+  );
+});

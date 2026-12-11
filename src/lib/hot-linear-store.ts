@@ -165,6 +165,33 @@ export function getHotPersonalScores(
   return runtime.score(viewerKey(viewerPubkey), posts, signals, follows);
 }
 
+/** Lazily warm the linear runtime on thread views only when stored local activity already exists. */
+export function warmHotLinearIfStored(
+  viewerPubkey: string | null | undefined,
+  enabled: boolean,
+) {
+  const viewer = viewerKey(viewerPubkey);
+  if (viewer !== activeViewer) {
+    activeViewer = viewer;
+    publish(viewer);
+  }
+  if (!enabled || runtime || !hasStoredData()) return;
+  void ensureRuntime().catch(() => {});
+}
+
+/** Synchronous, memoized personal lift map for Top comment ordering (zero work when inactive). */
+export function getCommentPersonalScores(
+  viewerPubkey: string | null | undefined,
+  enabled: boolean,
+  comments: readonly Post[],
+  likes: Readonly<Record<string, readonly string[]>>,
+  follows: ReadonlySet<string>,
+  _version: number,
+): ReadonlyMap<string, number> {
+  if (!enabled || !runtime || !comments.length) return EMPTY_SCORES;
+  return runtime.scoreComments(viewerKey(viewerPubkey), comments, likes, follows);
+}
+
 /** Clear all learned personalization data for the given viewer. */
 export function resetHotLinear(viewerPubkey: string | null | undefined) {
   const viewer = viewerKey(viewerPubkey);

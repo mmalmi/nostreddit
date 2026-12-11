@@ -18,6 +18,7 @@ import {
   extractPostTopicsList,
   fitNonNegativeBayesianRidge,
   sanitizeStoredHotLinearModel,
+  scoreHotLinearComments,
   scoreHotLinearPosts,
   signalTarget,
   signalWeight,
@@ -374,5 +375,67 @@ test('performance regression: 700 posts, 2000 signals, 128 engagements train & s
     t.diagnostic(
       `700 posts, 2000 signals, 128 local: train ${trainMs.toFixed(2)} ms, score ${scoreMs.toFixed(2)} ms, cache ${cacheMs.toFixed(4)} ms`,
     );
+  });
+});
+
+test('scoreHotLinearComments ranks engaged authors, co-engager picks, and follow-upvoted replies cleanly', () => {
+  const viewer = key(8100);
+  const twin = key(8101);
+  const follow = key(8102);
+  const engagedAuthor = 8201;
+  const coAuthor = 8202;
+  const neutralAuthor = 8203;
+  const followLikedAuthor = 8204;
+
+  const shared = Array.from({ length: 4 }, (_, i) =>
+    makePost(8300 + i, { author: i < 2 ? engagedAuthor : 8210 + i, title: `Shared woodwork ${i}`, topics: ['woodworking'] }),
+  );
+  const coAuthorPast = makePost(8350, { author: coAuthor, title: 'Chisel honing jig notes', topics: ['woodworking'] });
+  const posts = [...shared, coAuthorPast];
+
+  const relaySignals: HotSignal[] = [
+    ...shared.map(p => ({ target: p.id, actor: twin, at: now - 120, kind: 'like' as const })),
+    { target: coAuthorPast.id, actor: twin, at: now - 60, kind: 'zap' },
+  ];
+  const localSignals: LocalPersonalSignal[] = shared.map(p => ({
+    targetId: p.id, author: p.pubkey, kind: 'save', at: now - 90,
+    topics: extractPostTopicsList(p), keywords: extractHotKeywords(p),
+  }));
+
+  const model = trainHotLinearModel({
+    viewer, follows: new Set([follow]), localSignals, posts, signals: relaySignals, now,
+  });
+
+  const cEngaged = makePost(8401, { author: engagedAuthor, title: '', body: 'Direct engaged author reply' });
+  const cCoAuthor = makePost(8402, { author: coAuthor, title: '', body: 'Co-engager author reply' });
+  const cFollowUpvoted = makePost(8403, { author: followLikedAuthor, title: '', body: 'Follow upvoted reply' });
+  const cTwinUpvoted = makePost(8404, { author: neutralAuthor, title: '', body: 'Twin upvoted reply' });
+  const cNeutral = makePost(8405, { author: neutralAuthor, title: '', body: 'Neutral stranger reply' });
+  const cSelf = makePost(8406, { author: 8100, title: '', body: 'Viewer own reply' });
+
+  const comments = [cEngaged, cCoAuthor, cFollowUpvoted, cTwinUpvoted, cNeutral, cSelf];
+  const likes = {
+    [cFollowUpvoted.id]: [follow],
+    [cTwinUpvoted.id]: [twin],
+    [cNeutral.id]: [key(8999)],
+  };
+
+  const scores = scoreHotLinearComments(model, comments, likes, new Set([follow]));
+  assert.ok((scores.get(cEngaged.id) ?? 0) > 0, 'engaged author comment should receive positive lift');
+  assert.ok((scores.get(cCoAuthor.id) ?? 0) > 0, 'co-engager author comment should receive positive lift');
+  assert.ok((scores.get(cFollowUpvoted.id) ?? 0) > 0, 'follow-upvoted comment should receive positive lift');
+  assert.ok((scores.get(cTwinUpvoted.id) ?? 0) > 0, 'co-engager-upvoted comment should receive positive lift');
+  assert.equal(scores.get(cNeutral.id), undefined, 'neutral comment with unrelated vote should have 0 personal lift');
+  assert.equal(scores.get(cSelf.id), undefined, 'viewer own comment should not self-boost');
+
+  // Runtime memoization returns the exact cached map for unchanged inputs.
+  withMockStorage(() => {
+    const rt = createHotLinearRuntime();
+    for (const p of shared) rt.record(viewer, p, 'save');
+    const followsSet = new Set([follow]);
+    const first = rt.scoreComments(viewer, comments, likes, followsSet);
+    const second = rt.scoreComments(viewer, comments, likes, followsSet);
+    assert.equal(second, first);
+    assert.ok((first.get(cEngaged.id) ?? 0) > 0);
   });
 });

@@ -819,6 +819,74 @@ export function scoreHotLinearPosts(
   return out;
 }
 
+/**
+ * Score thread comments against a populated Hot linear model using author
+ * affinities, co-engager author affinity, and co-engager/follow upvotes on
+ * each comment (omitting thread-wide topic/keyword and raw socialBase to
+ * avoid double-counting raw vote totals under Top sorting).
+ */
+export function scoreHotLinearComments(
+  model: HotLinearModelState,
+  comments: readonly Post[],
+  likes: Readonly<Record<string, readonly string[]>>,
+  follows: ReadonlySet<string>,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!isHotLinearActive(model) || !comments.length) return out;
+  const { weights, means, stds, intercept, authors, coEngagers, coAuthors, viewer } = model;
+
+  let baseline = intercept;
+  for (let j = 0; j < HOT_LINEAR_FEATURE_COUNT; j++) {
+    const std = stds[j] > 1e-6 ? stds[j] : 1;
+    baseline -= weights[j] * (means[j] / std);
+  }
+  const denom = Math.max(0.25, 1 - baseline);
+
+  for (let i = 0; i < comments.length; i++) {
+    const comment = comments[i];
+    const isSelf = comment.pubkey === viewer;
+    const aff = isSelf ? undefined : authors[comment.pubkey];
+    const coAuthor = isSelf ? 0 : (coAuthors[comment.pubkey] ?? 0);
+    const voters = likes[comment.id];
+
+    let coPost = 0;
+    let followW = 0;
+    if (voters && voters.length) {
+      for (let v = 0; v < voters.length; v++) {
+        const actor = voters[v];
+        if (actor === viewer || actor === comment.pubkey) continue;
+        const sim = coEngagers[actor];
+        if (sim) coPost += sim;
+        if (follows.has(actor)) followW += 1;
+      }
+    }
+    if (!aff && coAuthor <= 0 && coPost <= 0 && followW <= 0) continue;
+
+    const engRate = aff ? aff.w / (aff.n + 4) : 0;
+    let positiveLift = 0;
+    const add = (idx: number, val: number) => {
+      if (val <= 0) return;
+      const w = weights[idx];
+      if (w <= 0) return;
+      const std = stds[idx] > 1e-6 ? stds[idx] : 1;
+      positiveLift += w * (val / std);
+    };
+    if (aff) {
+      add(0, Math.log1p(aff.s));
+      add(1, Math.log1p(aff.l));
+      add(2, Math.log1p(aff.r));
+      add(3, Math.log1p(engRate));
+    }
+    if (coPost > 0) add(6, Math.log1p(coPost * 10));
+    if (coAuthor > 0) add(7, Math.log1p(coAuthor * 5));
+    if (followW > 0) add(8, Math.log1p(followW));
+
+    const lift = clamp01(positiveLift / denom);
+    if (lift > 0.005) out.set(comment.id, lift);
+  }
+  return out;
+}
+
 /** O(1) incremental online update when the viewer likes, replies, tips, bookmarks, or reads a thread. */
 export function applyLiveHotSignal(
   model: HotLinearModelState,
@@ -982,6 +1050,7 @@ export interface HotLinearRuntime {
   }): void;
   cancel(): void;
   score(viewer: string, posts: readonly Post[], signals: readonly HotSignal[], follows: ReadonlySet<string>): ReadonlyMap<string, number>;
+  scoreComments(viewer: string, comments: readonly Post[], likes: Readonly<Record<string, readonly string[]>>, follows: ReadonlySet<string>): ReadonlyMap<string, number>;
   summary(viewer: string): HotPersonalSummary;
   reset(viewer: string): void;
   flush(): void;
@@ -1036,6 +1105,13 @@ export function createHotLinearRuntime(): HotLinearRuntime {
     model: HotLinearModelState;
     posts: readonly Post[];
     signals: readonly HotSignal[];
+    follows: ReadonlySet<string>;
+    result: ReadonlyMap<string, number>;
+  } | undefined;
+  let lastCommentScore: {
+    model: HotLinearModelState;
+    comments: readonly Post[];
+    likes: Readonly<Record<string, readonly string[]>>;
     follows: ReadonlySet<string>;
     result: ReadonlyMap<string, number>;
   } | undefined;
@@ -1167,6 +1243,7 @@ export function createHotLinearRuntime(): HotLinearRuntime {
       bucket.model = applyLiveHotSignal(base, bucket.signals[0], change, prevWeight);
       bucket.signalsSinceTrain++;
       lastScore = undefined;
+      lastCommentScore = undefined;
       schedulePersist();
       return true;
     },
@@ -1204,6 +1281,7 @@ export function createHotLinearRuntime(): HotLinearRuntime {
         b.signalsSinceTrain = 0;
         b.lastNetCount = curNet;
         lastScore = undefined;
+        lastCommentScore = undefined;
         schedulePersist();
         onUpdate();
       };
@@ -1226,6 +1304,19 @@ export function createHotLinearRuntime(): HotLinearRuntime {
       return result;
     },
 
+    scoreComments(viewer, comments, likes, follows) {
+      hydrate();
+      const model = buckets.get(viewer)?.model;
+      if (!model || !isHotLinearActive(model) || !comments.length) return EMPTY_SCORES;
+      if (lastCommentScore && lastCommentScore.model === model && lastCommentScore.comments === comments
+          && lastCommentScore.likes === likes && lastCommentScore.follows === follows) {
+        return lastCommentScore.result;
+      }
+      const result = scoreHotLinearComments(model, comments, likes, follows);
+      lastCommentScore = { model, comments, likes, follows, result };
+      return result;
+    },
+
     summary(viewer) {
       hydrate();
       const bucket = buckets.get(viewer);
@@ -1245,6 +1336,7 @@ export function createHotLinearRuntime(): HotLinearRuntime {
       hydrate();
       buckets.delete(viewer);
       lastScore = undefined;
+      lastCommentScore = undefined;
       dirty = true;
       flush();
     },

@@ -134,3 +134,92 @@ test('local linear Hot learns from opened threads, persists compactly, toggles o
     await context.close();
   }
 });
+
+test('Top comment ordering uses the local linear model, keeps New/Old chronological, and respects the personal toggle', async ({ browser, baseURL }, info) => {
+  const at = Math.floor(Date.now() / 1000);
+  const topic = `comment-personal-${Date.now()}-${info.retry}`;
+  const favAuthor = generateSecretKey();
+  const neutralAuthor = generateSecretKey();
+  const opAuthor = generateSecretKey();
+
+  const postEvent = (key: Uint8Array, title: string, body: string, time: number) =>
+    finalizeEvent({
+      kind: 1,
+      content: `${title}\n\n${body}`,
+      tags: [['subject', title], ['t', topic]],
+      created_at: time,
+    }, key);
+  const replyEvent = (key: Uint8Array, root: Event, text: string, time: number) =>
+    finalizeEvent({
+      kind: 1,
+      content: text,
+      tags: [['e', root.id, '', 'root', root.pubkey], ['p', root.pubkey], ['t', topic]],
+      created_at: time,
+    }, key);
+
+  const seedThreads = [
+    postEvent(favAuthor, 'Timber mortise layout notes', 'Marking mortise cheeks consistently across kiln-dried ash.', at - 900),
+    postEvent(favAuthor, 'Sharpening card scrapers quickly', 'Drawing a clean burr with a polished burnisher.', at - 860),
+    postEvent(favAuthor, 'Hand-planing interlocked grain', 'Setting a tight chipbreaker to eliminate tearout.', at - 820),
+  ];
+  const discussion = postEvent(opAuthor, 'Favorite workshop fixture tips', 'Share one small jig that saves time every week.', at - 300);
+  const earlierNeutralReply = replyEvent(neutralAuthor, discussion, 'Earlier reply from an unengaged commenter.', at - 200);
+  const laterFavReply = replyEvent(favAuthor, discussion, 'Later reply from the author you regularly read.', at - 120);
+
+  await publish([...seedThreads, discussion, earlierNeutralReply, laterFavReply]);
+
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
+  try {
+    await allowFixtureAuthors(context);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    const requests: string[] = [];
+    page.on('pageerror', err => errors.push(err.message));
+    page.on('request', req => requests.push(new URL(req.url()).pathname));
+
+    const commentIds = () => page.locator('[data-route-active="true"] li[data-comment-id]')
+      .evaluateAll(els => els.map(el => el.getAttribute('data-comment-id')));
+
+    // 1. Cold guest on topic feed loads zero hot-linear chunk.
+    await page.goto(`/t/${topic}`);
+    await expect(page.locator('[data-route-active="true"] article h2')).toHaveCount(seedThreads.length + 1);
+    expect(requests.filter(p => /\/hot-linear-.*\.js$/.test(p))).toEqual([]);
+
+    // 2. Open 3 discussions by favAuthor to build local linear author affinity.
+    for (const seed of seedThreads) {
+      const title = seed.tags.find(t => t[0] === 'subject')![1];
+      await page.locator('[data-route-active="true"] article h2 a', { hasText: title }).click();
+      await expect(page.locator('[data-route-active="true"] article.detail h2')).toHaveText(title);
+      await page.locator('[data-route-active="true"] a.back-link').first().click();
+      await expect(page.locator('[data-route-active="true"] article h2')).toHaveCount(seedThreads.length + 1);
+    }
+
+    // 3. Open the discussion: under Top, favAuthor's later comment ranks ahead of earlierNeutralReply.
+    await page.goto(`/post/${discussion.id}`);
+    await expect.poll(commentIds).toEqual([laterFavReply.id, earlierNeutralReply.id]);
+    await page.screenshot({ path: info.outputPath('nostreddit-linear-comments-top.png'), fullPage: true });
+
+    // 4. Reload directly on the thread permalink: persisted model keeps personalized Top order.
+    await page.reload();
+    await expect.poll(commentIds).toEqual([laterFavReply.id, earlierNeutralReply.id]);
+
+    // 5. Old and New remain strictly chronological regardless of personal scores.
+    const sort = page.getByLabel('Sort comments');
+    await sort.selectOption('old');
+    await expect.poll(commentIds).toEqual([earlierNeutralReply.id, laterFavReply.id]);
+    await sort.selectOption('new');
+    await expect.poll(commentIds).toEqual([laterFavReply.id, earlierNeutralReply.id]);
+    await sort.selectOption('top');
+    await expect.poll(commentIds).toEqual([laterFavReply.id, earlierNeutralReply.id]);
+
+    // 6. Disabling Learn from your activity restores baseline oldest-first Top order for tied comments.
+    await page.goto('/settings/feeds');
+    await page.getByLabel('Learn from your activity', { exact: true }).uncheck();
+    await page.goto(`/post/${discussion.id}`);
+    await expect.poll(commentIds).toEqual([earlierNeutralReply.id, laterFavReply.id]);
+
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

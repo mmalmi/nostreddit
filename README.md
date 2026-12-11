@@ -16,10 +16,11 @@ Source: [GitHub](https://github.com/mmalmi/nostreddit) ·
 - **Accounts and offline PWA:** Local key generation, NIP-07 extensions, NIP-46 remote signers (`bunker://`), or Iris Login (`login.iris.to`), backed by an installable service worker, cached notifications, and an offline publishing outbox.
 - **Web of trust:** Local `nostr-social-graph` filtering by follow distance (default 5 hops) and mute consensus, bootstrapped from a verified snapshot and updated via bounded NIP-77 catch-up.
 
-The **Hot** feed ranks recent discussions locally in the browser using
-social-graph-weighted likes, replies, and tips (personalized PageRank by
-default), recency decay, an on-device linear taste model trained on your opens,
-bookmarks, votes, and replies, and optional local MiniLM interest matching.
+The **Hot** feed and **Top** comments rank recent discussions and replies locally
+in the browser using social-graph-weighted likes, replies, and tips (personalized
+PageRank by default), recency decay, an on-device linear taste model trained on
+your opens, bookmarks, votes, and replies, and optional local MiniLM interest
+matching.
 
 ## Data and privacy
 

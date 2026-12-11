@@ -31,14 +31,32 @@ export function discussionPosts(anchor: string, comments: readonly Post[]): Post
   return result;
 }
 
-export function commentRows(anchor: string, posts: readonly Post[], order: CommentOrder, likes: Record<string, string[]>): CommentRow[] {
+export function commentRows(
+  anchor: string,
+  posts: readonly Post[],
+  order: CommentOrder,
+  likes: Record<string, string[]>,
+  personal?: ReadonlyMap<string, number>,
+): CommentRow[] {
   const byId = new Map(posts.map(post => [post.id, post]));
   const branches = new Map<string, Post[]>();
   const top: Post[] = [];
+  const hasPersonal = order === 'top' && Boolean(personal?.size);
+  const topScore = (post: Post): number => {
+    const votes = likes[post.id]?.length ?? 0;
+    const raw = personal?.get(post.id);
+    const lift = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
+    return (votes + 0.4) * (1 + 1.5 * lift);
+  };
   function compare(a: Post, b: Post) {
-    const votes = order === 'top' ? (likes[b.id]?.length ?? 0) - (likes[a.id]?.length ?? 0) : 0;
+    if (order === 'top') {
+      const rankDiff = hasPersonal
+        ? topScore(b) - topScore(a)
+        : (likes[b.id]?.length ?? 0) - (likes[a.id]?.length ?? 0);
+      if (Math.abs(rankDiff) > 1e-9) return rankDiff;
+    }
     const time = order === 'new' ? b.created_at - a.created_at : a.created_at - b.created_at;
-    return votes || time || a.id.localeCompare(b.id);
+    return time || a.id.localeCompare(b.id);
   }
   for (const post of byId.values()) {
     if (post.parent === anchor || !byId.has(post.parent) || post.parent === post.id) {
