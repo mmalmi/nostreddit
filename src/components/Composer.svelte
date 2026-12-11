@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { account, publishPost, type Post } from '../lib/network';
+  import type { PollType } from '@iris/nostr-content/polls';
+  import PollComposerFields from '@iris/svelte-ui/PollComposerFields.svelte';
+  import { account, publishPoll, publishPost, type Post } from '../lib/network';
   import {
     topics,
     readLocal,
@@ -8,24 +10,27 @@
   } from '../lib/ui';
   import { topicSlug } from '../lib/hashtags';
   import { seenTopics } from '../lib/topic-catalog-store';
-  import { postLink, postDraft, asPost } from '../lib/posts';
+  import { postLink, pollDraft, postDraft, asPost } from '../lib/posts';
   import Card from './Card.svelte';
   import Icon from './Icon.svelte';
   import AttachmentPicker from './AttachmentPicker.svelte';
   const formId = 'post-composer-' + crypto.randomUUID();
   let uploading = false, preview = false;
   export let initialTopic: string;
-  export let initialMode: 'text' | 'link' | undefined = undefined;
+  export let initialMode: 'text' | 'link' | 'poll' | undefined = undefined;
   export let owner: string;
   export let onpublish: (p: Post) => void;
   export let oncancel: () => void;
-  let mode: 'text' | 'link' = 'text';
+  let mode: 'text' | 'link' | 'poll' = 'text';
   let body = '',
     url = '',
     topic = '',
     error = '',
     busy = false,
     ready = false;
+  let pollOptions: string[] = ['', ''];
+  let pollType: PollType = 'singlechoice';
+  let pollDurationSeconds: number | null = 86_400;
   let textField: HTMLTextAreaElement, linkField: HTMLInputElement, topicField: HTMLInputElement;
   onMount(() => {
     const draft = readLocal('draft.' + owner, {
@@ -34,34 +39,63 @@
       url: '',
       topic: '',
       mode: '' as string,
+      pollOptions: undefined as string[] | undefined,
+      pollType: undefined as PollType | undefined,
+      pollDurationSeconds: undefined as number | null | undefined,
     });
     // Older drafts kept a separate title; it becomes the opening line.
     body = [draft.title?.trim(), draft.body].filter(Boolean).join('\n\n');
     url = draft.url;
     topic = initialTopic || (body.trim() || draft.url ? draft.topic : '') || '';
-    mode = initialMode ?? (draft.mode === 'link' || (!draft.mode && draft.url) ? 'link' : 'text');
+    if (Array.isArray(draft.pollOptions) && draft.pollOptions.length >= 2) {
+      pollOptions = draft.pollOptions.filter((item): item is string => typeof item === 'string').slice(0, 10);
+      while (pollOptions.length < 2) pollOptions.push('');
+    }
+    if (draft.pollType === 'multiplechoice') pollType = 'multiplechoice';
+    if (draft.pollDurationSeconds === null || (typeof draft.pollDurationSeconds === 'number' && draft.pollDurationSeconds > 0)) {
+      pollDurationSeconds = draft.pollDurationSeconds;
+    }
+    mode = initialMode ?? (draft.mode === 'poll' ? 'poll' : draft.mode === 'link' || (!draft.mode && draft.url) ? 'link' : 'text');
     ready = true;
     requestAnimationFrame(() => (mode === 'link' ? linkField : textField)?.focus());
   });
-  $: if (ready) writeLocal('draft.' + owner, { title: '', body, url, topic, mode });
+  $: if (ready) writeLocal('draft.' + owner, { title: '', body, url, topic, mode, pollOptions, pollType, pollDurationSeconds });
   $: rawTopic = topic.trim().replace(/^[tr]\//i, '');
   $: slug = topicSlug(rawTopic);
   $: suggestedTopics = [...new Set([...$seenTopics.map(t=>t.slug),...topics.map(t=>t.slug)])];
   $: link = mode === 'link' ? url.trim() : '';
-  $: empty = !body.trim() && !link;
-  $: previewPost = makePreview(slug, body, link);
+  $: validPollOptions = pollOptions.map(o => o.trim()).filter(Boolean);
+  $: empty = mode === 'poll' ? (!body.trim() || validPollOptions.length < 2) : (!body.trim() && !link);
+  $: previewPost = makePreview(slug, body, link, mode, pollOptions, pollType, pollDurationSeconds);
   $: externalSigner = $account?.method === 'extension' || $account?.method === 'bunker';
   // Editing clears a stale error.
-  $: body, url, topic, mode, error = '';
-  function makePreview(topic: string, body: string, url: string) {
+  $: body, url, topic, mode, pollOptions, pollType, pollDurationSeconds, error = '';
+  function makePreview(
+    topic: string,
+    body: string,
+    url: string,
+    activeMode: 'text' | 'link' | 'poll',
+    options: string[],
+    type: PollType,
+    durationSeconds: number | null,
+  ) {
     try {
-      return asPost({...postDraft({topic,body,url}),pubkey:owner,id:'0'.repeat(64),sig:'',created_at:Math.floor(Date.now()/1000)});
+      const draft = activeMode === 'poll'
+        ? pollDraft({ topic, question: body, options, pollType: type, durationSeconds })
+        : postDraft({ topic, body, url });
+      return asPost({...draft, pubkey: owner, id: '0'.repeat(64), sig: '', created_at: Math.floor(Date.now()/1000)});
     } catch { return undefined; }
   }
+  const composerTabs: readonly ('text' | 'link' | 'poll')[] = ['text', 'link', 'poll'];
   function switchTab(e: KeyboardEvent) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    mode = e.key === 'Home' ? 'text' : e.key === 'End' ? 'link' : mode === 'text' ? 'link' : 'text';
+    const index = composerTabs.indexOf(mode);
+    mode = e.key === 'Home'
+      ? composerTabs[0]
+      : e.key === 'End'
+        ? composerTabs[composerTabs.length - 1]
+        : composerTabs[(index + (e.key === 'ArrowRight' ? 1 : -1) + composerTabs.length) % composerTabs.length];
     document.getElementById('post-tab-' + mode)?.focus();
   }
   function fail(message: string, field?: HTMLElement) {
@@ -73,13 +107,20 @@
     if (busy || uploading) return;
     if (rawTopic && !slug) return fail('Use a topic with letters, numbers, underscores, or hyphens.', topicField);
     if (mode === 'link' && !postLink(link)) return fail(link ? 'Enter a valid link.' : 'Add a link to share.', linkField);
-    if (empty) return fail('Write something to post.', textField);
+    if (mode === 'poll') {
+      if (!body.trim()) return fail('Enter a poll question.', textField);
+      if (validPollOptions.length < 2) return fail('Add at least 2 poll options.');
+    } else if (empty) {
+      return fail('Write something to post.', textField);
+    }
     busy = true;
     error = '';
     try {
-      const post = await publishPost({ topic: slug, body: body.trim(), url: link });
+      const post = mode === 'poll'
+        ? await publishPoll({ topic: slug, question: body.trim(), options: pollOptions, pollType, durationSeconds: pollDurationSeconds })
+        : await publishPost({ topic: slug, body: body.trim(), url: link });
       ready = false;
-      writeLocal('draft.' + owner, { title: '', body: '', url: '', topic: '', mode: 'text' });
+      writeLocal('draft.' + owner, { title: '', body: '', url: '', topic: '', mode: 'text', pollOptions: ['', ''], pollType: 'singlechoice', pollDurationSeconds: 86_400 });
       onpublish(post);
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Could not publish your post.');
@@ -116,11 +157,19 @@
           >{/each}</datalist
       >
     <div class="post-tabs" role="tablist" aria-label="Post type">
-      {#each ['text', 'link'] as tab}
+      {#each composerTabs as tab}
         <button type="button" role="tab" id={'post-tab-' + tab} aria-selected={mode === tab}
           aria-controls="post-fields" tabindex={mode === tab ? 0 : -1}
-          onclick={() => mode = tab as 'text' | 'link'} onkeydown={switchTab}>
-          <Icon name={tab === 'link' ? 'link' : 'edit'} size={17}/>{tab === 'text' ? 'Text' : 'Link'}
+          onclick={() => mode = tab} onkeydown={switchTab}>
+          {#if tab === 'poll'}
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="13" width="4" height="7" rx="1.2" />
+              <rect x="10" y="5" width="4" height="15" rx="1.2" />
+              <rect x="16" y="9" width="4" height="11" rx="1.2" />
+            </svg>Poll
+          {:else}
+            <Icon name={tab === 'link' ? 'link' : 'edit'} size={17}/>{tab === 'text' ? 'Text' : 'Link'}
+          {/if}
         </button>
       {/each}
     </div>
@@ -130,17 +179,29 @@
         placeholder="https://…" maxlength="2048" autocomplete="off"/></label>
     {/if}
     <label
-      >Post<textarea
+      >{mode === 'poll' ? 'Question' : 'Post'}<textarea
         bind:this={textField}
         onkeydown={shortcut}
         bind:value={body}
-        rows="6"
-        placeholder={mode === 'link' ? 'Say something about it…' : 'What’s on your mind?'}
-        maxlength="20000"
+        rows={mode === 'poll' ? 3 : 6}
+        placeholder={mode === 'poll' ? 'Ask a question…' : mode === 'link' ? 'Say something about it…' : 'What’s on your mind?'}
+        maxlength={mode === 'poll' ? 1000 : 20000}
         aria-describedby="post-hint"></textarea></label
     >
-    <small id="post-hint" class="hint">The first line is the headline. #hashtags add more topics.</small>
-    <AttachmentPicker disabled={busy || uploading} onbusy={(value) => uploading = value} onattach={(link) => body = [body.trim(), link].filter(Boolean).join('\n\n')}/>
+    {#if mode === 'poll'}
+      <div class="poll-editor-wrap" data-testid="composer-poll-fields">
+        <PollComposerFields
+          bind:options={pollOptions}
+          bind:pollType={pollType}
+          bind:durationSeconds={pollDurationSeconds}
+          disabled={busy || uploading}
+        />
+      </div>
+      <small id="post-hint" class="hint">#hashtags in your question add more topics.</small>
+    {:else}
+      <small id="post-hint" class="hint">The first line is the headline. #hashtags add more topics.</small>
+      <AttachmentPicker disabled={busy || uploading} onbusy={(value) => uploading = value} onattach={(link) => body = [body.trim(), link].filter(Boolean).join('\n\n')}/>
+    {/if}
     </div>
     </div>
   </form>
@@ -173,6 +234,14 @@
   .post-tabs button[aria-selected='true'] {color:var(--accent);border-bottom-color:var(--accent)}
   .post-tabs button:hover {background:var(--surface)}
   .hint {display:block;font-size:12px;color:var(--muted);margin:-6px 0 4px}
+  .poll-editor-wrap {
+    margin: 6px 0 12px;
+    --iris-poll-bg: var(--surface);
+    --iris-poll-border: var(--line);
+    --iris-poll-accent: var(--accent);
+    --iris-poll-muted: var(--muted);
+    --iris-poll-input-bg: var(--bg);
+  }
   .post-editor textarea {min-height:160px;line-height:1.6}
   .post-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
   .primary.idle {opacity:.6}

@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { parsePollEvent, tallyPollResponses } from '@iris/nostr-content/polls';
+  import PollCard from '@iris/svelte-ui/PollCard.svelte';
   import { isEventId, postUrl } from '../lib/post-url';
   import { profileUrl } from '../lib/profile-url';
   import {
     profiles,
     likes,
+    pollResponses,
+    publishPollVote,
+    canSeeAuthor,
     replyCounts,
     receipts,
     pendingEventIds,
@@ -67,6 +72,28 @@
     onaction(tab === 'upvotes' ? 'like' : 'zap',post);
   }
   let shareExpanded = false;
+  let pollVoting = false;
+  let pollError = '';
+  $: poll = parsePollEvent(post.event);
+  $: pollTally = poll
+    ? tallyPollResponses(poll, preview ? [] : ($pollResponses[post.id] ?? []), {
+        viewerPubkey: $account?.pubkey ?? null,
+        allowViewerVote: true,
+        isAllowedVoter: $canSeeAuthor,
+      })
+    : null;
+  async function voteOnPoll(optionIds: string[]) {
+    if (!poll || pollVoting || preview) return;
+    pollVoting = true;
+    pollError = '';
+    try {
+      await publishPollVote(poll, optionIds);
+    } catch (e) {
+      pollError = e instanceof Error ? e.message : 'Could not publish your vote.';
+    } finally {
+      pollVoting = false;
+    }
+  }
   $: author = $profiles[post.pubkey];
   $: name = displayName(post.pubkey, author);
   $: likers = $likes[post.id] ?? [];
@@ -158,6 +185,19 @@
     </h2>{/if}
   {#if hasReferences}<NoteText text={shownHeading} tags={post.event.tags} previewsOnly showPreviews={renderEmbeds} />{/if}
   {#if visibleBody}<NoteText text={visibleBody} tags={post.event.tags} full={full || comment} showPreviews={renderEmbeds} />{/if}
+  {#if poll && pollTally}
+    <div class="post-poll" data-testid="post-poll">
+      <PollCard
+        {poll}
+        tally={pollTally}
+        canVote={!preview && Boolean($account) && $outboxReady}
+        voting={pollVoting}
+        error={pollError}
+        showResults={preview ? true : undefined}
+        onVote={!preview && Boolean($account) ? voteOnPoll : undefined}
+      />
+    </div>
+  {/if}
   {#if renderEmbeds && (media.length || trees.length)}
     {#if photoAlbum && !trees.length}<div class="album-label"><Icon name="image" size={14}/>{media.length} photos</div>{/if}
     <div class="media-gallery" class:photos={photoAlbum && !trees.length} class:album-detail={full && photoAlbum && !trees.length}>
@@ -236,4 +276,12 @@
   .album-label,.album-more {display:flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);margin-top:14px}
   .album-more {width:fit-content;color:var(--accent);font-weight:650;margin:10px 0}
   .album-more:hover {text-decoration:underline}
+  .post-poll {
+    margin: 10px 0 4px;
+    --iris-poll-bg: var(--surface);
+    --iris-poll-border: var(--line);
+    --iris-poll-accent: var(--accent);
+    --iris-poll-muted: var(--muted);
+    --iris-poll-text: var(--body-text);
+  }
 </style>

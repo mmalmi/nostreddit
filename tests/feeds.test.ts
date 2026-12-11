@@ -44,6 +44,6 @@ test('custom filters combine fields with AND and values with OR, including exclu
 });
 test('custom feeds fetch their topics and authors in one bounded request and saved feeds stay local', () => {
   const feed = custom({ topics: ['art', 'photography'], authors: [post.pubkey] });
-  assert.deepEqual(feedRelayFilters(feed), [{ kinds: [1,20,21,22,1111], limit: 90, '#t': feed.topics, authors: [post.pubkey] }]);
+  assert.deepEqual(feedRelayFilters(feed), [{ kinds: [1,20,21,22,1068,1111], limit: 90, '#t': feed.topics, authors: [post.pubkey] }]);
   assert.deepEqual(feedRelayFilters({ ...feed, source: 'saved' }), []);
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { parsePollEvent } from '@iris/nostr-content/polls';
   import { profiles } from '../lib/network';
   import { referencePosts } from '../lib/note-references';
   import { postUrl } from '../lib/post-url';
@@ -12,6 +13,7 @@
   // more relay reads, and the whole card remains one accessible link.
   $: title = post ? noteParts(post.title,post.event.tags).map(part=>partText(part,$profiles,$referencePosts)).join('') : '';
   $: body = post ? noteParts(post.body,post.event.tags).map(part=>partText(part,$profiles,$referencePosts)).join('') : '';
+  $: poll = post ? parsePollEvent(post.event) : null;
 </script>
 
 {#if post}
@@ -19,6 +21,7 @@
     <span class="quote-byline"><ProxyAvatar pubkey={post.pubkey} profile={$profiles[post.pubkey]} size={18}/><b>{name}</b><span>·</span><time datetime={new Date(post.created_at*1000).toISOString()}>{age(post.created_at)}</time></span>
     {#if title}<strong>{title}</strong>{/if}
     {#if body && body !== title}<span class="quote-body">{body}</span>{/if}
+    {#if poll}<span class="quote-poll">Poll · {poll.options.length} options</span>{/if}
   </a>
 {/if}
 
@@ -30,4 +33,5 @@
   strong,.quote-body {display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
   strong {line-clamp:2;-webkit-line-clamp:2;font-size:14px;line-height:1.4}
   .quote-body {line-clamp:3;-webkit-line-clamp:3;font-size:13px;line-height:1.5;margin-top:4px}
+  .quote-poll {display:inline-block;margin-top:6px;font-size:12px;color:var(--muted);font-weight:600}
 </style>

@@ -1,4 +1,10 @@
 import type { NostrEvent } from 'nostr-pubsub';
+import {
+  buildPollEventDraft,
+  parsePollEvent,
+  POLL_KIND,
+  type PollType,
+} from '@iris/nostr-content/polls';
 
 import { contentTopics, topicSlug, topicTags } from './hashtags';
 import { postClientTags } from './client-tag';
@@ -6,7 +12,7 @@ export { topicSlug } from './hashtags';
 import { hasTreeCapability, parseTreeAttachment } from './tree-embeds';
 import { collectMedia, stripMediaUrls } from './media';
 
-export const discussionKinds = [1,20,21,22,1111];
+export const discussionKinds = [1,20,21,22,POLL_KIND,1111];
 export interface Post {
   id: string; pubkey: string; created_at: number; event: NostrEvent;
   title: string; body: string; topic: string; url: string; root: string; parent: string;
@@ -26,6 +32,7 @@ function communityOf(event:NostrEvent) {
 export function asPost(event: NostrEvent): Post | undefined {
   if (!discussionKinds.includes(event.kind) || !Number.isSafeInteger(event.created_at) ||
       event.created_at < 0 || event.created_at > Date.now()/1000 + 600) return;
+  if (event.kind === POLL_KIND && !parsePollEvent(event)) return;
   const tag = (name: string) => event.tags.find(t => t[0] === name)?.[1] || '';
   const community = communityOf(event);
   const hashtag = event.tags.filter(t => t[0] === 't').map(t => topicSlug(t[1] || '')).find(Boolean);
@@ -107,11 +114,38 @@ export function postDraft(input: {topic?:string; title?:string; body:string; url
   return {kind:1, tags, content:[title, body, link && !body.includes(rawUrl) ? link : ''].filter(Boolean).join('\n\n')};
 }
 
+export function pollDraft(input: {
+  topic?: string;
+  question: string;
+  options: readonly string[];
+  pollType?: PollType;
+  durationSeconds?: number | null;
+  relays?: readonly string[];
+  createdAt?: number;
+}) {
+  const rawTopic = input.topic?.trim().replace(/^[tr]\//i, '') || '', topic = topicSlug(rawTopic);
+  if (rawTopic && !topic) throw new Error('Use a topic of 1–48 letters, numbers, hyphens, or underscores.');
+  const createdAt = input.createdAt ?? Math.floor(Date.now() / 1000);
+  const endsAt = typeof input.durationSeconds === 'number' && Number.isSafeInteger(input.durationSeconds) && input.durationSeconds > 0
+    ? createdAt + input.durationSeconds
+    : null;
+  const extraTags = [...topicTags(topic, input.question), ...postClientTags()];
+  return buildPollEventDraft({
+    question: input.question,
+    options: input.options,
+    pollType: input.pollType,
+    endsAt,
+    relays: input.relays,
+    extraTags,
+    createdAt,
+  });
+}
+
 export function commentDraft(parent: Post, text: string) {
   const content = text.trim();
   if (!content || content.length > 20000) throw new Error('Write a reply of up to 20,000 characters.');
   const topics = [...topicTags(parent.topic,content), ...postClientTags()], author = ['p',parent.pubkey];
-  if ([20,21,22].includes(parent.event.kind)) {
+  if ([20,21,22,POLL_KIND].includes(parent.event.kind)) {
     const kind = String(parent.event.kind);
     return {kind:1111,tags:[['E',parent.id,'',parent.pubkey],['K',kind],['P',parent.pubkey],['e',parent.id,'',parent.pubkey],['k',kind],author,...topics],content};
   }

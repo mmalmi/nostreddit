@@ -2,9 +2,15 @@ import { derived, get, readable, writable, type Writable } from 'svelte/store';
 import type { EventTemplate } from 'nostr-tools/pure';
 import { decode, nsecEncode } from 'nostr-tools/nip19';
 import { readRawProfileFields } from '@iris/profile-events';
+import {
+  buildPollResponseEventDraft,
+  parsePollResponseEvent,
+  POLL_RESPONSE_KIND,
+  type ParsedPoll,
+} from '@iris/nostr-content/polls';
 import type { NostrEvent, NostrFilter } from 'nostr-pubsub';
 import { graphViewer, graphInfo, graphStatus, networkAuthors, observeEventAuthors, observeGraphEvent, observeDirectoryLists, observeProfile, profileRelations, setPendingEdges, setGraphPeers, setGraphRoot, setGraphRelays } from './graph';
-import { asPost, discussionKinds, commentDraft, hexKey, postDraft, matchesTopic, mentionsTopic, resolveCommunityThreads, type Post } from './posts';
+import { asPost, discussionKinds, commentDraft, hexKey, pollDraft, postDraft, matchesTopic, mentionsTopic, resolveCommunityThreads, type Post } from './posts';
 import { snapshotRoot, type RelationshipKind } from './graph-model';
 import { authorPolicy, visibilitySettings } from './visibility';
 import type { PostTipActor, ZapInvoice } from './zaps';
@@ -56,6 +62,7 @@ export function cancelSignerRequests() {
 const rawPosts = writable<Post[]>([]), rawComments = writable<Post[]>([]);
 const rawProfiles = writable<Record<string,Profile>>({});
 const rawLikes = writable<Record<string,string[]>>({});
+const rawPollResponses = writable<Record<string,NostrEvent[]>>({});
 const rawReceipts = writable<Record<string,NostrEvent[]>>({});
 const reactionViewLimit = 1000;
 const rawHotSignals = writable<HotSignal[]>([]);
@@ -226,6 +233,9 @@ function filterRecord<T>(items: Record<string, T[]>, keep: (item: T) => boolean,
 let prevLikes: Record<string, string[]> = {};
 export const likes = derived([rawLikes, canSeeAuthor], ([items, allowed]) =>
   (prevLikes = filterRecord(items, allowed, prevLikes)));
+let prevPollResponses: Record<string, NostrEvent[]> = {};
+export const pollResponses = derived([rawPollResponses, canSeeAuthor], ([items, allowed]) =>
+  (prevPollResponses = filterRecord(items, event => allowed(event.pubkey), prevPollResponses)));
 
 const tipActors = new WeakMap<NostrEvent, PostTipActor | null>();
 function cachedTipActor(receipt: NostrEvent): PostTipActor | null {
@@ -313,7 +323,7 @@ function apply(events:NostrEvent[]) {
       if (!zapsMod) { queueZap(event); continue; }
       const sender = cachedTipActor(event)?.sender;
       if (sender) authors.add(sender);
-    } else if ([0,7,...discussionKinds].includes(event.kind)) authors.add(event.pubkey);
+    } else if ([0,7,POLL_RESPONSE_KIND,...discussionKinds].includes(event.kind)) authors.add(event.pubkey);
   }
   if (authors.size) observeEventAuthors([...authors]);
   if (notificationOwner && viewer === notificationOwner) {
@@ -323,9 +333,9 @@ function apply(events:NostrEvent[]) {
     addInboxEvents(bulkInboxPosts, posts.filter(isBulkAddressed));
     addInboxEvents(inboxReceipts, addressed.filter(e => e.kind === 9735));
   }
-  let rootsDirty = false, repliesDirty = false, profilesDirty = false, likesDirty = false, hotDirty = false, listsDirty = false, reactionsAdded = false;
+  let rootsDirty = false, repliesDirty = false, profilesDirty = false, likesDirty = false, pollsDirty = false, hotDirty = false, listsDirty = false, reactionsAdded = false;
   const changedReceipts = new Set<string>();
-  const ps = get(rawProfiles), ls = get(rawLikes), rs = get(rawReceipts);
+  const ps = get(rawProfiles), ls = get(rawLikes), pr = get(rawPollResponses), rs = get(rawReceipts);
   for (const event of events) {
     if (event.kind === 3 || event.kind === 10000) observeGraphEvent(event);
     if (event.kind === 3 && event.pubkey === viewer && newest(event,contacts.get(event.pubkey))) {
@@ -377,6 +387,16 @@ function apply(events:NostrEvent[]) {
         rs[target] = [...(rs[target] || []),event];
         changedReceipts.add(target);
       }
+    } else if (event.kind === POLL_RESPONSE_KIND) {
+      const parsedVote = parsePollResponseEvent(event);
+      if (!parsedVote) continue;
+      const tombstone = deleted.get(event.pubkey+':'+event.id);
+      if (tombstone && tombstone.created_at >= event.created_at) continue;
+      const existing = pr[parsedVote.pollId] ?? [];
+      if (!existing.some(vote => vote.id === event.id) && existing.length < reactionViewLimit) {
+        pr[parsedVote.pollId] = [...existing, event];
+        pollsDirty = true;
+      }
     } else if (!roots.has(event.id) && !replies.has(event.id)) {
       const tombstone = deleted.get(event.pubkey+':'+event.id);
       if (tombstone && tombstone.created_at >= event.created_at) continue;
@@ -417,6 +437,10 @@ function apply(events:NostrEvent[]) {
         ls[key] = (ls[key] || []).filter(k=>k !== old.pubkey);
     }
     rawLikes.set(ls);
+  }
+  if (pollsDirty) {
+    trimRecord(pr, 600);
+    rawPollResponses.set({...pr});
   }
   if (changedReceipts.size) {
     for (const id of changedReceipts) {
@@ -828,7 +852,7 @@ export function relationshipPage(subject:string, kind:RelationshipKind, pageInde
 export function loadThread(id:string) {
   if (!hexKey.test(id)) return noop;
   pinnedThread = id;
-  const stop = watch([{ids:[id]}, {kinds:[1,1111,7,9735],'#e':[id],limit:180},{kinds:[1111],'#E':[id],limit:140}],true);
+  const stop = watch([{ids:[id]}, {kinds:[1,1111,7,POLL_RESPONSE_KIND,9735],'#e':[id],limit:180},{kinds:[1111],'#E':[id],limit:140}],true);
   let scope = '', closeScope = noop;
   const check = () => {
     const thread = roots.get(id) || replies.get(id);
@@ -1003,7 +1027,7 @@ export function observe(ids:string[]) {
     closeNames=authors.length ? watch([{kinds:[0],authors,limit:authors.length}]) : noop;
   };
   const stopRoots=rawPosts.subscribe(names),stopReplies=rawComments.subscribe(names);
-  const stats = watch([{kinds:[7,9735,1,1111,5],'#e':visibleIds,limit:190}]);
+  const stats = watch([{kinds:[7,9735,POLL_RESPONSE_KIND,1,1111,5],'#e':visibleIds,limit:190}]);
   let timer:ReturnType<typeof setTimeout>|undefined, last = '', closeDeletions = noop;
   const stop = reactionIds.subscribe(() => {
     if (timer !== undefined) return;
@@ -1030,7 +1054,7 @@ export function createHotObserver() {
     const ids=pending.filter(id=>!seen.has(id)).slice(0,160-seen.size);
     for(let i=0;i<ids.length;i+=32) {
       const batch=ids.slice(i,i+32);batch.forEach(id=>seen.add(id));
-      stops.push(watch([{kinds:[7,9735,1,1111,5],'#e':batch,limit:128},{kinds:[1111],'#E':batch,limit:64}]));
+      stops.push(watch([{kinds:[7,9735,POLL_RESPONSE_KIND,1,1111,5],'#e':batch,limit:128},{kinds:[1111],'#E':batch,limit:64}]));
     }
   };
   return {reset,update(ids:string[],key:string,actors:string[]=[]){
@@ -1283,6 +1307,15 @@ async function publish(draft:Draft) {
 }
 export async function publishPost(data:Parameters<typeof postDraft>[0]) {
   return asPost(await publish(postDraft(data)))!;
+}
+export async function publishPoll(data: Omit<Parameters<typeof pollDraft>[0], 'relays'>) {
+  return asPost(await publish(pollDraft({...data, relays: get(configuredRelays)})))!;
+}
+export async function publishPollVote(
+  poll: Pick<ParsedPoll, 'id' | 'pollType' | 'endsAt' | 'options'>,
+  optionIds: readonly string[],
+) {
+  return publish(buildPollResponseEventDraft(poll, optionIds));
 }
 export async function publishComment(parent:Post, body:string) {
   return asPost(await publish(commentDraft(parent,body)))!;

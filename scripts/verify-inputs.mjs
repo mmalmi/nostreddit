@@ -11,10 +11,17 @@ const treeCore = readFileSync('vendor/hashtree-core-0.4.6.tgz');
 if (createHash('sha512').update(treeCore).digest('base64') !== 'TEj6L70hZrOkymftVo08UQSd0HQHz+R7BFYel1XrL/RJTnq2hAmbRYMVSHhCzyh2HPK489hO4GlYwP7Jubqlvg==') {
   throw new Error('Unexpected Hashtree Core archive');
 }
-// Byte-for-byte copy of the immutable Iris Kit runtime-v0.2.29 Svelte UI release asset.
-const irisUi = readFileSync('vendor/iris-svelte-ui-runtime-v0.2.29.tgz');
-if (createHash('sha256').update(irisUi).digest('hex') !== 'd645b3362adaf1e05c2db1faa301fa728c0036e505949e5b385846681eeb5a2e') {
-  throw new Error('Unexpected Iris Kit UI archive');
+const irisNostrContentEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.39/iris-nostr-content-0.2.0.tgz')
+);
+if (!irisNostrContentEntry?.includes('integrity: sha512-lLa+o+BXBKDzXLikMb9ROeUt0jfA46PZN3QFJzqnt0AoqPkeboutv9eQ78TQnOqSCrtnDuR0+0wo+IwgJYfQ7g==')) {
+  throw new Error('Unexpected Iris Kit nostr-content release pin');
+}
+const irisUiEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.39/iris-svelte-ui-0.2.0.tgz')
+);
+if (!irisUiEntry?.includes('integrity: sha512-IJzD+4I7qWbZEUBfyqnndq5nbmf7/79Wl/ksCu0PiMFi7NYwVhwh7agSI0SvJzOXXvMxKd/xjw60qASZE+lBUQ==')) {
+  throw new Error('Unexpected Iris Kit UI release pin');
 }
 const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
   line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.31/iris-identity-0.6.0.tgz')
