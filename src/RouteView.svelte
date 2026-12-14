@@ -113,7 +113,7 @@
       return { page: base, value: query.slice(0, 128), topic: topicSlug(topic) || undefined };
     }
     if (base === 'settings' && !section && (!value || isSettingsTab(value))) return { page: base, value };
-    return { page: ['topics', 'following', 'saved', 'network', 'notifications'].includes(base) && !value ? base : 'missing', value: '' };
+    return { page: ['topics', 'following', 'saved', 'network', 'notifications', 'wallet'].includes(base) && !value ? base : 'missing', value: '' };
   }
   const orders = [
     { name: 'Hot', icon: 'hot' },
@@ -674,7 +674,7 @@
     : plan && !feedTopic ? searchTopics(plan, discovered) : [];
   const pageTitles: Record<string, string> = {
     home:'Home', following:'Following', network:'In network', saved:'Saved posts',
-    settings:'Settings', notifications:'Notifications', topics:'Topics', search:'Search results', thread:'Discussion',
+    settings:'Settings', notifications:'Notifications', topics:'Topics', search:'Search results', thread:'Discussion', wallet:'Wallet',
   };
   const pageSubtitles: Record<string, string> = {
     following:'Conversations from people you follow.',
@@ -834,7 +834,7 @@
   </div>
 </header>
 
-<div class="shell" class:no-rail={route.page === 'settings'}>
+<div class="shell" class:no-rail={route.page === 'settings' || route.page === 'wallet'}>
   {#if menu}<button
       class="drawer-backdrop"
       aria-label="Close navigation"
@@ -865,6 +865,7 @@
           href={topicPath(slug)}><TopicIcon {slug} small />{slug}</a
         >{/each}
     </div>
+    <a class="nav-row" class:active={route.page === 'wallet'} aria-current={route.page === 'wallet' ? 'page' : undefined} href="/wallet" data-testid="nav-wallet"><Icon name="wallet" size={18} />Wallet</a>
     <a class="nav-row" class:active={route.page === 'settings'} aria-current={route.page === 'settings' ? 'page' : undefined} href="/settings"><Icon name="settings" size={18} />Settings</a>
     {#if $pendingWrites.length}<a class="sync-link" href="/settings/account">{$pendingWrites.length} pending {$pendingWrites.length === 1 ? 'change' : 'changes'}</a>{/if}
     <div class="left-foot" role="status">
@@ -913,6 +914,10 @@
         {:then {default: ProfileConnections}}<ProfileConnections pubkey={route.value} direction={route.connections}/>
         {:catch}{@render componentError()}{/await}
       {/key}
+    {:else if route.page === 'wallet'}
+      {#await import('./components/WalletPage.svelte')}{@render loading()}
+      {:then {default: WalletPage}}<WalletPage />
+      {:catch}{@render componentError()}{/await}
     {:else if route.page === 'settings'}
       {#await import('./components/SettingsPage.svelte')}{@render loading()}
       {:then {default: SettingsPage}}<SettingsPage {active} tab={route.value as SettingsTab | ''} {sorting} {showPreviews} onOrderChange={changeOrder}

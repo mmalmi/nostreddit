@@ -35,7 +35,8 @@
     "nostr-tools": "2.25.2",
     "onnxruntime-web": "1.24.3",
     "qrcode": "1.5.4",
-    "svelte": "5.57.1"
+    "svelte": "5.57.1",
+    "@iris/wallet": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.44/iris-wallet-0.1.1.tgz"
   },
   "devDependencies": {
     "@iris/release-tools": "https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz",

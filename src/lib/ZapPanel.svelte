@@ -5,6 +5,9 @@
     lightningEndpoint, payWithWallet, requestZap, webWallet,
     type ZapInvoice, type ZapProfile, type ZapSigner,
   } from './zaps'
+  import {
+    getSharedWalletSnapshot, isSharedWalletEnabled, payZapWithSharedWallet,
+  } from './shared-wallet'
 
   import { watchZapPayment } from './network'
   import {
@@ -43,6 +46,9 @@
   let busy = $state(false)
   let attempted = $state(false)
   let paidByWallet = $state(false)
+  let sharedWalletAvailable = $state(isSharedWalletEnabled())
+  let sharedWalletBalance = $state<number | null>(null)
+  let sharedIntentId = $state('')
   let copied = $state(false)
   let error = $state('')
   let qr = $state('')
@@ -78,6 +84,11 @@
 
   onMount(() => {
     const timer = setInterval(() => { now = Math.floor(Date.now() / 1000) }, 1000)
+    if (sharedWalletAvailable) {
+      void getSharedWalletSnapshot().then(snap => {
+        if (snap) sharedWalletBalance = snap.spendableBits
+      }).catch(() => undefined)
+    }
     return () => clearInterval(timer)
   })
 
@@ -94,6 +105,7 @@
     error = ''
     try {
       zap = await requestZap({ event, profile, relays, sign, sats: paymentSats, comment })
+      sharedIntentId = `nostreddit_zap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
       attempted = false
       copied = false
     } catch (cause) { error = cause instanceof Error ? cause.message : 'Unable to request an invoice.' }
@@ -111,6 +123,25 @@
       if (!paidByWallet) error = 'Check your wallet for the payment result. We’re waiting for the payment receipt.'
     } catch (cause) { error = cause instanceof Error ? cause.message : 'Check the payment status in your wallet.' }
     finally { busy = false }
+  }
+
+  async function payWithIrisWallet() {
+    if (!zap || busy || attempted || expired) return
+    busy = true
+    attempted = true
+    error = ''
+    try {
+      const result = await payZapWithSharedWallet(zap.invoice, zap.sats, sharedIntentId)
+      if (result.status === 'paid' || result.status === 'pending') {
+        paidByWallet = true
+        if (sharedWalletBalance !== null) {
+          sharedWalletBalance = Math.max(0, sharedWalletBalance - result.amountBits - result.feeBits)
+        }
+      }
+    } catch (cause) {
+      attempted = false
+      error = cause instanceof Error ? cause.message : 'Iris Wallet payment failed.'
+    } finally { busy = false }
   }
 
   async function copyInvoice() {
@@ -137,10 +168,19 @@
     {:else}
       {#if qr}<img class="qr" width="220" height="220" src={qr} alt="Scan this invoice with a Lightning wallet" />{/if}
       <div class="actions">
-        {#if webWallet() && !attempted}
-          <button class="primary" onclick={pay} disabled={busy}>Pay with browser wallet</button>
+        {#if sharedWalletAvailable && !attempted}
+          {#if sharedWalletBalance === null || sharedWalletBalance >= zap.sats}
+            <button class="primary" onclick={payWithIrisWallet} disabled={busy} data-testid="zap-pay-iris-wallet">
+              {busy ? 'Paying…' : `Pay with Iris Wallet${sharedWalletBalance !== null ? ` (${sharedWalletBalance.toLocaleString()} sats)` : ''}`}
+            </button>
+          {:else}
+            <a href="/wallet" data-testid="zap-fund-iris-wallet">Fund Iris Wallet ({sharedWalletBalance.toLocaleString()} sats)</a>
+          {/if}
         {/if}
-        <a class:primary={!webWallet() || attempted} href={'lightning:' + zap.invoice}>Open Lightning wallet</a>
+        {#if webWallet() && !attempted}
+          <button class:primary={!sharedWalletAvailable} onclick={pay} disabled={busy}>Pay with browser wallet</button>
+        {/if}
+        <a class:primary={!sharedWalletAvailable && (!webWallet() || attempted)} href={'lightning:' + zap.invoice}>Open Lightning wallet</a>
         <button onclick={copyInvoice}>{copied ? 'Copied!' : 'Copy invoice'}</button>
       </div>
       <details><summary>View invoice</summary><code>{zap.invoice}</code></details>

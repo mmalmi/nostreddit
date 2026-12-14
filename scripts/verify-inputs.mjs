@@ -29,6 +29,12 @@ const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
 if (!irisIdentityEntry?.includes('integrity: sha512-I9E9zdLpQxXz/iSDrsWVQnzYtug7rdqh8lvik73Xigyjv8ukZzMyFlMGCr9jrSIUTe685u4cWBog2XNH8Eyv+g==')) {
   throw new Error('Unexpected Iris Kit identity release pin');
 }
+const irisWalletEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.44/iris-wallet-0.1.1.tgz')
+);
+if (!irisWalletEntry?.includes('integrity: sha512-iHPuKUuzAjLd8b+jOanlQ6bcoQ2YfbA+W3Kft++rhULiAX27I6FpaJoowIsis/nN79DQuidH+u6G8o1I7C1GHQ==')) {
+  throw new Error('Unexpected Iris Kit wallet release pin');
+}
 await verifyEmbeddedGraph();
 const modelInputs = {
   'search-minilm-q8.onnx': 'b190f50dd46296b9895ae8f274c3455762d08610f8788f4a9bd15019f4f7160c',
