@@ -24,15 +24,15 @@ if (!irisUiEntry?.includes('integrity: sha512-IJzD+4I7qWbZEUBfyqnndq5nbmf7/79Wl/
   throw new Error('Unexpected Iris Kit UI release pin');
 }
 const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
-  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.31/iris-identity-0.6.0.tgz')
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-identity-0.6.4.tgz')
 );
-if (!irisIdentityEntry?.includes('integrity: sha512-I9E9zdLpQxXz/iSDrsWVQnzYtug7rdqh8lvik73Xigyjv8ukZzMyFlMGCr9jrSIUTe685u4cWBog2XNH8Eyv+g==')) {
+if (!irisIdentityEntry?.includes('integrity: sha512-t6s5MUSaxTRL+loldez19AOlDw4skZveG6269OfSwG/SDaC9gJEo2d4Q1kx0fTdrvmQquGfGHw1pddF/I11xyw==')) {
   throw new Error('Unexpected Iris Kit identity release pin');
 }
 const irisWalletEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
-  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.44/iris-wallet-0.1.1.tgz')
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-wallet-0.2.2.tgz')
 );
-if (!irisWalletEntry?.includes('integrity: sha512-iHPuKUuzAjLd8b+jOanlQ6bcoQ2YfbA+W3Kft++rhULiAX27I6FpaJoowIsis/nN79DQuidH+u6G8o1I7C1GHQ==')) {
+if (!irisWalletEntry?.includes('integrity: sha512-Kqk535mV5Uo2i7qJsDpkfFvIf2Hi7bhaHEwh6jnszQmoRof0WQFMXfYrPpnTgxRIr+m8YfnCRqIRB9lz781w+w==')) {
   throw new Error('Unexpected Iris Kit wallet release pin');
 }
 await verifyEmbeddedGraph();
