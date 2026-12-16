@@ -28,8 +28,8 @@ importers:
         specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz
         version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz
       '@iris/svelte-ui':
-        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.49/iris-svelte-ui-0.3.0.tgz
-        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.49/iris-svelte-ui-0.3.0.tgz(svelte@5.57.1(@typescript-eslint/types@8.71.0))
+        specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz
+        version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz(svelte@5.57.1(@typescript-eslint/types@8.71.0))
       '@iris/wallet':
         specifier: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-wallet-0.2.2.tgz
         version: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.48/iris-wallet-0.2.2.tgz(@scure/bip39@2.0.1)
@@ -1169,9 +1169,9 @@ packages:
     resolution: {integrity: sha512-Zjiioz4noJzdfMrv6KCZ/htXIxugX+NPYT1Hl3BxdvGtudaJ2HWt7zrJz604NhaYdaoAoRkdh638jCgN6nxWnw==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz}
     version: 0.2.1
 
-  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.49/iris-svelte-ui-0.3.0.tgz':
-    resolution: {integrity: sha512-FaCLuJxEqRBAVhjwg4CSQEaGu/N7QEw4X7k35qa7LAWGs4+G+gt3D5f7OgVSNJiezrP4NTHI1ChD5qKJhXkUkA==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.49/iris-svelte-ui-0.3.0.tgz}
-    version: 0.3.0
+  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz':
+    resolution: {integrity: sha512-imyu4MvIZLgupxfTSBy0tMqJm56+k25r5FrjxTdXIHCRTNjd/xsuO2tNz68w73PZ+dFbybNAFSnJQzSJEObKZQ==, tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz}
+    version: 0.3.2
     peerDependencies:
       svelte: ^5.0.0
 
@@ -3814,7 +3814,7 @@ snapshots:
 
   '@iris/release-tools@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.29/iris-release-tools-0.2.1.tgz': {}
 
-  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.49/iris-svelte-ui-0.3.0.tgz(svelte@5.57.1(@typescript-eslint/types@8.71.0))':
+  '@iris/svelte-ui@https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz(svelte@5.57.1(@typescript-eslint/types@8.71.0))':
     dependencies:
       '@iris/profile-events': https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.15/iris-profile-events-0.2.0.tgz
       minidenticons: 4.2.1
