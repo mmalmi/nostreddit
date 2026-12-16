@@ -183,8 +183,8 @@ test.describe('mobile reaction shortcuts', () => {
     await expect(tab(dialog, 'Tips')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await tip.tap();
-    await expect(page.getByLabel('Amount in EUR')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Get Lightning invoice' })).toBeVisible();
+    await expect(page.getByTestId('tip-modal').getByLabel('Amount in EUR')).toBeVisible();
+    await expect(page.getByTestId('tip-modal-submit')).toBeVisible();
     await expect(dialog).toBeHidden();
   });
 });
@@ -297,7 +297,7 @@ test('GBP tips keep their unit while rates and receipt totals refresh', async ({
   await expect.poll(() => pending.length).toBe(2);
   const refreshing = await tip.innerText();
   await tip.click();
-  const invoice = page.getByRole('button', { name: 'Get Lightning invoice' });
+  const invoice = page.getByTestId('tip-modal-submit');
   await expect(invoice).toBeDisabled();
   pending[1]();
   await expect(invoice).toBeEnabled();

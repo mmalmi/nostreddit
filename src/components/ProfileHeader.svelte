@@ -4,6 +4,7 @@
   import { proxyImage } from '../lib/image-load';
   import Name from '@iris/svelte-ui/Name.svelte';
   import CopyButton from '@iris/svelte-ui/CopyButton.svelte';
+  import TipButton from '@iris/svelte-ui/TipButton.svelte';
   import { npubEncode } from 'nostr-tools/nip19';
   import { account, follows, mutes, profiles, outboxReady, canSeeAuthor } from '../lib/network';
   import { graphInfo, profileRelations, graphStatus, observeEventAuthors } from '../lib/graph';
@@ -23,6 +24,7 @@
   export let onFollow: () => void;
   export let onMute: () => void;
   export let onEdit: () => void;
+  export let onTip: (() => void) | undefined = undefined;
 
   let enlarged: { kind: 'photo' | 'banner'; url: string } | null = null;
   $: profile = $profiles[pubkey];
@@ -84,6 +86,9 @@
       <div class="actions">
         {#if mine}<button class="outline compact" onclick={onEdit}>Edit profile</button>
         {:else}
+          {#if onTip && (profile?.lud16?.trim() || profile?.lud06?.trim())}
+            <TipButton label="Tip" size="sm" variant="pill" onclick={onTip} testId="profile-tip-button" />
+          {/if}
           <button class="primary compact" disabled={followBusy || (!!$account && !$outboxReady)} onclick={onFollow}><Icon name={following ? 'check' : 'plus'} size={14}/>{following ? 'Following' : 'Follow'}</button>
           {#if $account}<button class="outline compact" disabled={muteBusy || (!!$account && !$outboxReady)} onclick={onMute}>{muted ? 'Unmute' : 'Mute'}</button>{/if}
         {/if}

@@ -122,7 +122,7 @@
   ];
   let documentVisible = document.visibilityState === 'visible';
   let pageVisible = active && documentVisible;
-  $: mediaActive = active && !modal;
+  $: mediaActive = active && !modal && !zapPost && !tipProfilePubkey;
   const route = readRoute();
   const feedTopic = route.page === 'topic' ? route.value : route.page === 'search' ? route.topic : undefined;
   let searchTopic = feedTopic;
@@ -134,7 +134,8 @@
   let toast = '',
     alertTimer: ReturnType<typeof setTimeout>,
     busy = new Set<string>(),
-    zapPost: Post | undefined;
+    zapPost: Post | undefined,
+    tipProfilePubkey: string | undefined;
   let reactionView: {post:Post; tab:'upvotes'|'tips'} | undefined;
   let pressedBackdrop = false;
   function savedPosts() {
@@ -346,6 +347,7 @@
     signOutProfileId = null;
     modal = '';
     zapPost = undefined;
+    tipProfilePubkey = undefined;
     reactionView = undefined;
     dialog?.close();
     tick().then(() => dialogPrev?.focus());
@@ -501,6 +503,8 @@
   $: if (!active) {
     menu = false;
     if (modal) closeModal();
+    zapPost = undefined;
+    tipProfilePubkey = undefined;
     if (searching) searchStarted = false;
     searchRun++; searching = false;
   }
@@ -724,7 +728,7 @@
       return;
     }
     if (kind === 'upvotes' || kind === 'tips') { reactionView = {post:p, tab:kind}; showModal('reactions'); return; }
-    if (kind === 'zap') { zapPost = p; showModal('zap'); return; }
+    if (kind === 'zap') { zapPost = p; tipProfilePubkey = undefined; return; }
     if (!$account) { showModal('account'); return; }
     await withBusy(kind + p.id, async () => {
       if (kind === 'like') {
@@ -1008,7 +1012,8 @@
       {:then {default: ProfileHeader}}
         <ProfileHeader {active} {mediaActive} pubkey={route.value} followBusy={busy.has('follow')} muteBusy={busy.has('mute')}
           onFollow={() => toggleFollow(route.value)} onMute={() => toggleMute(route.value)}
-          onEdit={() => showModal('profile')}/>
+          onEdit={() => showModal('profile')}
+          onTip={() => { tipProfilePubkey = route.value; zapPost = undefined; }}/>
       {:catch}
         {@render componentError()}
       {/await}
@@ -1215,15 +1220,23 @@
       {#await import('./components/EditProfile.svelte')}{@render loading()}
       {:then {default: EditProfile}}<EditProfile owner={$account.pubkey} ondone={() => { closeModal(); notify('Profile updated'); }} />
       {:catch}{@render componentError()}{/await}
-    {:else if modal === 'zap' && zapPost}
-      <div class="dialog-content zap-content">
-        {#await import('./lib/ZapPanel.svelte')}{@render loading()}
-        {:then {default: ZapPanel}}<ZapPanel event={zapPost.event} profile={$profiles[zapPost.pubkey]} relays={relayUrls} sign={$account ? signEvent : undefined}
-          onconfirmed={() => { if (zapPost && $hotPreferences.personal) recordHotEngagement($account?.pubkey, zapPost, 'zap'); }} />
-        {:catch}{@render componentError()}{/await}
-      </div>
     {/if}
   </dialog>
+{/if}
+{#if zapPost || tipProfilePubkey}
+  {@const activeTipPubkey = zapPost ? zapPost.pubkey : tipProfilePubkey!}
+  {#await import('./lib/ZapPanel.svelte') then {default: ZapPanel}}
+    <ZapPanel
+      event={zapPost?.event}
+      recipientPubkey={activeTipPubkey}
+      profile={$profiles[activeTipPubkey]}
+      relays={relayUrls}
+      sign={$account ? signEvent : undefined}
+      targetLabel={zapPost ? zapPost.title.slice(0, 80) : undefined}
+      onconfirmed={() => { if (zapPost && $hotPreferences.personal) recordHotEngagement($account?.pubkey, zapPost, 'zap'); }}
+      onclose={() => { zapPost = undefined; tipProfilePubkey = undefined; }}
+    />
+  {/await}
 {/if}
 {#if toast}<div class="toast" role="status">
     {toast}<button
