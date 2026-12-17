@@ -18,9 +18,9 @@ if (!irisNostrContentEntry?.includes('integrity: sha512-lLa+o+BXBKDzXLikMb9ROeUt
   throw new Error('Unexpected Iris Kit nostr-content release pin');
 }
 const irisUiEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>
-  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.51/iris-svelte-ui-0.3.2.tgz')
+  line.includes('tarball: https://github.com/mmalmi/iris-kit/releases/download/runtime-v0.2.56/iris-svelte-ui-0.3.6.tgz')
 );
-if (!irisUiEntry?.includes('integrity: sha512-imyu4MvIZLgupxfTSBy0tMqJm56+k25r5FrjxTdXIHCRTNjd/xsuO2tNz68w73PZ+dFbybNAFSnJQzSJEObKZQ==')) {
+if (!irisUiEntry?.includes('integrity: sha512-1efbmTYJAXd/wi5XcOqoxfYE9/lIGa/hcnamrd59HYRlIGiheit2rEJPf7t5SAoZKK/jOE5WrLO0qN/6009m9g==')) {
   throw new Error('Unexpected Iris Kit UI release pin');
 }
 const irisIdentityEntry = lock.split('\nsnapshots:')[0].split('\n').find(line =>

@@ -21,12 +21,16 @@ import {
 } from '../src/lib/sharedLogin';
 import {
   account,
+  getSavedLocalAccount,
   importAccount,
+  removeLocalAccount,
+  removeSharedAccount,
   signInBunker,
   signInExtension,
   signInShared,
   signOut,
   start,
+  switchToLocalAccount,
 } from '../src/lib/network';
 import { createBunkerSigner } from './helpers/bunkerSigner';
 
@@ -124,6 +128,19 @@ function makeFakeClient(initial: {
       activePubkey = input.pubkey;
       updatedAt += 100;
       return entry;
+    },
+    async removeAccount(pubkey: string) {
+      calls.push(`removeAccount:${pubkey}`);
+      failIfUnavailable();
+      const idx = accounts.findIndex((a) => a.pubkey === pubkey);
+      if (idx < 0) return { removed: false, session: buildSession() };
+      accounts.splice(idx, 1);
+      if (activePubkey === pubkey) {
+        activePubkey = accounts.at(-1)?.pubkey ?? null;
+        status = activePubkey ? 'active' : 'signed_out';
+      }
+      updatedAt += 100;
+      return { removed: true, session: buildSession() };
     },
     async signOut() {
       calls.push('signOut');
@@ -274,6 +291,85 @@ test('shared login delegates nsec, extension, bunker, switch, sign-out and start
     assert.deepEqual(get(account), { pubkey, method: 'local' });
     assert.equal(storage.map.has('nostreddit.account.v1'), true);
     signOut();
+  } finally {
+    setSharedLoginForTests(null);
+  }
+});
+
+test('preserves local key across shared-account switch, uses localOnly signOut for local accounts, and removes accounts', async () => {
+  const storage = makeStorage();
+  const localSk = generateSecretKey();
+  const localPubkey = getPublicKey(localSk);
+  const sharedSk = generateSecretKey();
+  const sharedPubkey = getPublicKey(sharedSk);
+  const fake = makeFakeClient({
+    accounts: [{ pubkey: sharedPubkey, npub: npubEncode(sharedPubkey), method: 'nsec', name: 'Shared User', createdAt: 1 }],
+  });
+  const helper = createSharedLoginAppHelper({
+    defaultEnabled: true,
+    storage,
+    createClient: () => fake.client,
+  });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { visibilityState: 'visible', hidden: true }),
+  });
+  class MockWorker {
+    postMessage() {}
+    terminate() {}
+  }
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: MockWorker });
+
+  setSharedLoginForTests(helper);
+  try {
+    // Save a local key while bridge is unavailable.
+    fake.setState({ unavailable: true });
+    await importAccount(nsecEncode(localSk));
+    assert.deepEqual(get(account), { pubkey: localPubkey, method: 'local' });
+    const storedLocalRaw = storage.map.get('nostreddit.account.v1');
+    assert.ok(storedLocalRaw);
+
+    // Bridge comes back; switch to shared account -> local key in nostreddit.account.v1 MUST be preserved.
+    fake.setState({ unavailable: false });
+    await signInShared(sharedPubkey);
+    assert.deepEqual(get(account), { pubkey: sharedPubkey, method: 'shared' });
+    assert.equal(storage.map.get('nostreddit.account.v1'), storedLocalRaw);
+    assert.deepEqual(getSavedLocalAccount(), { pubkey: localPubkey, method: 'local' });
+
+    // Reload stays on shared account (selection wins over preserved local key).
+    account.set(null);
+    const stopReload = start();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(get(account), { pubkey: sharedPubkey, method: 'shared' });
+    stopReload();
+
+    // Switch back to preserved local account cleanly.
+    assert.equal(await switchToLocalAccount(localPubkey), true);
+    assert.deepEqual(get(account), { pubkey: localPubkey, method: 'local' });
+    assert.deepEqual(helper.readSelection(), { kind: 'local', pubkey: localPubkey });
+
+    // Signing out of local account uses localOnly: true and must NOT globally sign out login.iris.to.
+    const signOutCountBefore = fake.calls.filter((c) => c === 'signOut').length;
+    signOut();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(get(account), null);
+    assert.deepEqual(helper.readSelection(), { kind: 'signed_out' });
+    assert.equal(fake.calls.filter((c) => c === 'signOut').length, signOutCountBefore);
+
+    // Save local key again, switch to shared, and verify removeSharedAccount + removeLocalAccount.
+    fake.setState({ unavailable: true });
+    await importAccount(nsecEncode(localSk));
+    fake.setState({ unavailable: false });
+    await signInShared(sharedPubkey);
+    assert.equal(await removeSharedAccount(sharedPubkey), true);
+    assert.ok(fake.calls.includes(`removeAccount:${sharedPubkey}`));
+    assert.equal(fake.calls.filter((c) => c === 'signOut').length, signOutCountBefore);
+    assert.equal(get(account), null);
+    // Preserved local key is still intact and removable explicitly.
+    assert.deepEqual(getSavedLocalAccount(), { pubkey: localPubkey, method: 'local' });
+    assert.equal(removeLocalAccount(localPubkey), true);
+    assert.equal(getSavedLocalAccount(), null);
   } finally {
     setSharedLoginForTests(null);
   }

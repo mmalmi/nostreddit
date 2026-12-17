@@ -1,9 +1,21 @@
 <script lang="ts">
-  import { account, exportKey, profiles } from '../lib/network';
-  import ProfileSettings from '@iris/svelte-ui/ProfileSettings.svelte';
+  import {
+    account,
+    exportKey,
+    getSavedLocalAccount,
+    listSharedAccounts,
+    profiles,
+    removeLocalAccount,
+    removeSharedAccount,
+    signInShared,
+    switchToLocalAccount,
+    type SavedLocalAccount,
+  } from '../lib/network';
+  import ProfileSettings, { type SettingsProfile } from '@iris/svelte-ui/ProfileSettings.svelte';
   import { copyToClipboard } from '@iris/svelte-ui/clipboard';
   import { npubEncode } from 'nostr-tools/nip19';
   import { displayName } from '../lib/ui';
+  import { isSharedLoginEnabled, type SharedLoginAccount } from '../lib/sharedLogin';
   import { showClientTag, setShowClientTag } from '../lib/client-tag';
   import { autoplayVideos, setAutoplayVideos } from '../lib/videoAutoplay';
   import { settingsTabs, type SettingsTab } from '../lib/settings-tabs';
@@ -23,17 +35,143 @@
   export let onOrderChange: (value: string) => void;
   export let onPreviewsChange: (value: boolean) => void;
   export let onSignOut: (profileId: string) => void;
+
+  let sharedAccounts: SharedLoginAccount[] = [];
+  let savedLocal: SavedLocalAccount | null = null;
+  let pendingRemove: { id: string; pubkey: string; kind: 'shared' | 'local'; name: string } | null = null;
+  let removing = false;
+  let removeError = '';
+  let loadRequest = 0;
+
+  async function refreshProfiles() {
+    const requestId = ++loadRequest;
+    savedLocal = getSavedLocalAccount();
+    if (!isSharedLoginEnabled()) {
+      sharedAccounts = [];
+      return;
+    }
+    const items = await listSharedAccounts();
+    if (requestId === loadRequest) {
+      sharedAccounts = items;
+    }
+  }
+
   $: current = tab || settingsTabs[0].id;
   $: tabs = settingsTabs.filter(item => item.id !== 'account' || $account);
-  $: signedInProfiles = $account ? [{
-    id: $account.pubkey,
-    publicKey: npubEncode($account.pubkey),
-    name: displayName($account.pubkey, $profiles[$account.pubkey]),
-  }] : [];
+  $: if (active && current === 'account' && $account) {
+    void refreshProfiles();
+  }
+  $: profileEntries = (() => {
+    const entries: Array<{ profile: SettingsProfile; pubkey: string; kind: 'shared' | 'local' }> = [];
+    const seen = new Set<string>();
+    if ($account) {
+      const kind: 'shared' | 'local' = $account.method === 'shared' ? 'shared' : 'local';
+      const id = `${kind}:${$account.pubkey}`;
+      seen.add(id);
+      entries.push({
+        kind,
+        pubkey: $account.pubkey,
+        profile: {
+          id,
+          publicKey: npubEncode($account.pubkey),
+          name: displayName($account.pubkey, $profiles[$account.pubkey]),
+          badge: kind === 'shared' ? 'Iris Login' : undefined,
+        },
+      });
+    }
+    for (const shared of sharedAccounts) {
+      const id = `shared:${shared.pubkey}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      entries.push({
+        kind: 'shared',
+        pubkey: shared.pubkey,
+        profile: {
+          id,
+          publicKey: shared.npub,
+          name: shared.name?.trim() || displayName(shared.pubkey, $profiles[shared.pubkey]),
+          badge: 'Iris Login',
+        },
+      });
+    }
+    if (savedLocal) {
+      const id = `local:${savedLocal.pubkey}`;
+      if (!seen.has(id)) {
+        seen.add(id);
+        entries.push({
+          kind: 'local',
+          pubkey: savedLocal.pubkey,
+          profile: {
+            id,
+            publicKey: npubEncode(savedLocal.pubkey),
+            name: displayName(savedLocal.pubkey, $profiles[savedLocal.pubkey]),
+            badge: 'Local',
+          },
+        });
+      }
+    }
+    return entries;
+  })();
+  $: signedInProfiles = profileEntries.map(entry => entry.profile);
+  $: activeProfileId = $account ? `${$account.method === 'shared' ? 'shared' : 'local'}:${$account.pubkey}` : null;
 
   async function copyProfileKey(profileId: string) {
-    if ($account?.pubkey !== profileId || $account.method !== 'local') throw new Error('Secret key unavailable.');
+    const entry = profileEntries.find(item => item.profile.id === profileId);
+    if (!entry || $account?.pubkey !== entry.pubkey || $account.method !== 'local') throw new Error('Secret key unavailable.');
     if (await copyToClipboard(exportKey()) !== 'copied') throw new Error('Could not copy the secret key.');
+  }
+
+  function handleProfileSignOut(profileId: string) {
+    const entry = profileEntries.find(item => item.profile.id === profileId);
+    if (entry) onSignOut(entry.pubkey);
+  }
+
+  async function handleSwitchProfile(profileId: string) {
+    const entry = profileEntries.find(item => item.profile.id === profileId);
+    if (!entry) throw new Error('Profile not found.');
+    pendingRemove = null;
+    removeError = '';
+    if (entry.kind === 'shared') {
+      await signInShared(entry.pubkey);
+    } else {
+      const ok = await switchToLocalAccount(entry.pubkey);
+      if (!ok) throw new Error('Could not switch to local profile.');
+    }
+    await refreshProfiles();
+  }
+
+  function handleRequestRemove(profileId: string) {
+    const entry = profileEntries.find(item => item.profile.id === profileId);
+    if (!entry) return;
+    removeError = '';
+    pendingRemove = {
+      id: entry.profile.id,
+      pubkey: entry.pubkey,
+      kind: entry.kind,
+      name: entry.profile.name || displayName(entry.pubkey, $profiles[entry.pubkey]),
+    };
+  }
+
+  async function confirmRemoveProfile() {
+    if (!pendingRemove || removing) return;
+    removing = true;
+    removeError = '';
+    const target = pendingRemove;
+    try {
+      const ok = target.kind === 'shared'
+        ? await removeSharedAccount(target.pubkey)
+        : removeLocalAccount(target.pubkey);
+      if (!ok) {
+        removeError = 'Could not remove this profile.';
+        return;
+      }
+      pendingRemove = null;
+      await refreshProfiles();
+    } catch {
+      removeError = 'Could not remove this profile.';
+    } finally {
+      removing = false;
+    }
   }
 </script>
 
@@ -81,8 +219,29 @@
       <ImageProxySettings/>
     {:else if current === 'account'}
       {#if $account}
-        <ProfileSettings profiles={signedInProfiles} activeProfileId={$account.pubkey} {onSignOut}
-          onCopySecretKey={$account.method === 'local' ? copyProfileKey : undefined} />
+        <ProfileSettings
+          profiles={signedInProfiles}
+          {activeProfileId}
+          onSignOut={handleProfileSignOut}
+          onSwitchProfile={handleSwitchProfile}
+          onRemoveProfile={handleRequestRemove}
+          onCopySecretKey={$account.method === 'local' ? copyProfileKey : undefined}
+        >
+          {#if pendingRemove}
+            <div class="remove-confirm" role="region" aria-label="Confirm profile removal">
+              <p>
+                {pendingRemove.kind === 'shared'
+                  ? `Remove ${pendingRemove.name} from Iris Login across Iris apps?`
+                  : `Remove ${pendingRemove.name} from this browser?`}
+              </p>
+              <div class="remove-confirm-actions">
+                <button type="button" class="outline compact" disabled={removing} onclick={() => { pendingRemove = null; removeError = ''; }}>Cancel</button>
+                <button type="button" class="outline compact danger" disabled={removing} onclick={confirmRemoveProfile}>{removing ? 'Removing…' : 'Confirm remove'}</button>
+              </div>
+              {#if removeError}<p class="error" role="alert">{removeError}</p>{/if}
+            </div>
+          {/if}
+        </ProfileSettings>
         <section class="preferences" aria-labelledby="posting-preferences">
           <h2 id="posting-preferences">Posting</h2>
           <label><span>Identify Nostreddit on my public posts and replies</span><input type="checkbox" checked={$showClientTag}
@@ -107,4 +266,8 @@
 
 <style>
   .settings-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .remove-confirm {display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--iris-settings-divider, color-mix(in srgb, currentColor 14%, transparent))}
+  .remove-confirm p {margin:0;font-size:13px}
+  .remove-confirm-actions {display:flex;gap:8px;flex-wrap:wrap}
+  .remove-confirm-actions .danger {color:#d93025}
 </style>

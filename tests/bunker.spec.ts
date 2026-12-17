@@ -16,7 +16,7 @@ for (const width of [1440,390,320]) test(`bunker belongs to existing-profile sig
   await page.setViewportSize({width,height:850});
   await page.goto('/');
   await existingProfile(page);
-  await expect(page.getByRole('button',{name:'Sign in with extension'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Sign in with extension'})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Sign in with secret key'})).toBeVisible();
   await page.getByLabel('Signer connection link').fill('not-a-bunker');
   await page.getByRole('button',{name:'Connect signer'}).click();

@@ -1079,6 +1079,43 @@ export function createHotObserver() {
     if(pending.some(id=>!seen.has(id))&&seen.size<160){clearTimeout(timer);timer=setTimeout(flush,seen.size?350:60);}
   }};
 }
+export interface SavedLocalAccount {
+  pubkey: string;
+  method: 'local' | 'extension' | 'bunker';
+}
+
+function readStoredLocalAccountRaw(): {
+  pubkey: string;
+  method: 'local' | 'extension' | 'bunker';
+  nsec?: string;
+  bunker?: BunkerSession;
+} | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(keyStorage) || 'null');
+    if (!raw || !hexKey.test(raw.pubkey)) return null;
+    if (raw.method === 'local' && typeof raw.nsec === 'string') {
+      const decoded = decode(raw.nsec as string);
+      if (decoded.type !== 'nsec') return null;
+      return { pubkey: raw.pubkey, method: 'local', nsec: raw.nsec };
+    }
+    if (raw.method === 'bunker') {
+      const parsedBunker = readBunkerSession(raw.bunker);
+      if (!parsedBunker) return null;
+      return { pubkey: raw.pubkey, method: 'bunker', bunker: parsedBunker };
+    }
+    if (raw.method === 'extension') {
+      return { pubkey: raw.pubkey, method: 'extension' };
+    }
+  } catch { /* Invalid or unavailable storage. */ }
+  return null;
+}
+
+export function getSavedLocalAccount(): SavedLocalAccount | null {
+  const stored = readStoredLocalAccountRaw();
+  if (!stored) return null;
+  return { pubkey: stored.pubkey, method: stored.method };
+}
+
 function remember(
   session: Account,
   sk?: Uint8Array,
@@ -1086,9 +1123,7 @@ function remember(
   sharedName?: string,
   options: { writeSelection?: boolean } = {},
 ) {
-  if (session.method === 'shared') {
-    try { localStorage.removeItem(keyStorage); } catch {}
-  } else {
+  if (session.method !== 'shared') {
     try { localStorage.setItem(keyStorage,JSON.stringify({...session,...(sk ? {nsec:nsecEncode(sk)} : {}),...(bunker ? {bunker} : {})})); }
     catch { throw new Error('Allow local storage to save your sign-in on this device.'); }
   }
@@ -1126,6 +1161,17 @@ async function hydrateSharedAccount(startupEpoch: number) {
 }
 function restoreAccount() {
   initSharedLoginFlag();
+  const sharedEnabled = sharedLogin.isEnabled();
+  const selection = sharedEnabled ? sharedLogin.readSelection() : null;
+  if (sharedEnabled && selection?.kind === 'shared') {
+    account.set({ pubkey: selection.pubkey, method: 'shared' });
+    void hydrateSharedAccount(accountEpoch);
+    return;
+  }
+  if (sharedEnabled && selection?.kind === 'signed_out') {
+    void hydrateSharedAccount(accountEpoch);
+    return;
+  }
   let restoredLocal = false;
   try {
     const raw = JSON.parse(localStorage.getItem(keyStorage) || 'null');
@@ -1155,13 +1201,63 @@ function restoreAccount() {
       }
     }
   } catch { /* Invalid or unavailable local account storage leaves guest mode active. */ }
-  if (!restoredLocal && sharedLogin.isEnabled()) {
-    const selection = sharedLogin.readSelection();
-    if (selection?.kind === 'shared') {
-      account.set({ pubkey: selection.pubkey, method: 'shared' });
-    }
+  if (!restoredLocal && sharedEnabled) {
     void hydrateSharedAccount(accountEpoch);
   }
+}
+export async function switchToLocalAccount(pubkey?: string): Promise<boolean> {
+  const stored = readStoredLocalAccountRaw();
+  if (!stored) return false;
+  if (pubkey && stored.pubkey !== pubkey.trim().toLowerCase()) return false;
+  if (stored.method === 'local') {
+    if (!stored.nsec) return false;
+    const decoded = decode(stored.nsec);
+    if (decoded.type !== 'nsec') return false;
+    const { getPublicKey } = await loadPure();
+    if (getPublicKey(decoded.data) !== stored.pubkey) return false;
+    remember({ pubkey: stored.pubkey, method: 'local' }, decoded.data);
+    return true;
+  }
+  if (stored.method === 'bunker') {
+    if (!stored.bunker) return false;
+    remember({ pubkey: stored.pubkey, method: 'bunker' }, undefined, stored.bunker);
+    return true;
+  }
+  remember({ pubkey: stored.pubkey, method: 'extension' });
+  return true;
+}
+export function removeLocalAccount(pubkey: string): boolean {
+  const normalized = pubkey.trim().toLowerCase();
+  const stored = readStoredLocalAccountRaw();
+  if (!stored || stored.pubkey !== normalized) return false;
+  try { localStorage.removeItem(keyStorage); } catch {}
+  const current = get(account);
+  if (current && current.method !== 'shared' && current.pubkey === normalized) {
+    accountEpoch++;
+    cancelSignerRequests();
+    bunkerSession = undefined;
+    secret?.fill(0);
+    secret = undefined;
+    account.set(null);
+    if (sharedLogin.isEnabled()) {
+      void sharedLogin.signOut({ localOnly: true });
+    }
+  }
+  return true;
+}
+export async function removeSharedAccount(pubkey: string): Promise<boolean> {
+  const normalized = pubkey.trim().toLowerCase();
+  if (!normalized || !sharedLogin.isEnabled()) return false;
+  const removed = await sharedLogin.removeAccount(normalized);
+  if (!removed) return false;
+  const current = get(account);
+  if (current?.method === 'shared' && current.pubkey === normalized) {
+    accountEpoch++;
+    cancelSignerRequests();
+    account.set(null);
+    void sharedLogin.signOut({ localOnly: true });
+  }
+  return true;
 }
 export async function listSharedAccounts(): Promise<SharedLoginAccount[]> {
   if (!sharedLogin.isEnabled()) return [];
@@ -1271,11 +1367,16 @@ export function exportKey() {
   return nsecEncode(secret);
 }
 export function signOut() {
+  const current = get(account);
+  const isShared = current?.method === 'shared';
   accountEpoch++;
-  localStorage.removeItem(keyStorage); cancelSignerRequests(); bunkerSession = undefined;
+  if (!isShared) {
+    try { localStorage.removeItem(keyStorage); } catch {}
+  }
+  cancelSignerRequests(); bunkerSession = undefined;
   secret?.fill(0); secret = undefined; account.set(null);
   if (sharedLogin.isEnabled()) {
-    void sharedLogin.signOut();
+    void sharedLogin.signOut(isShared ? undefined : { localOnly: true });
   }
 }
 export async function signEvent(template:EventTemplate):Promise<NostrEvent> {
